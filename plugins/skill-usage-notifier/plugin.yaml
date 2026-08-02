@@ -1,0 +1,8 @@
+name: skill-usage-notifier
+version: 1.0.0
+description: "技能使用提示器 — 自动捕获skill_view调用，在回复中注入'本次对话使用了XX技能'提示，让主人知道AI用了哪些技能。零额外资源消耗。"
+author: "Hermes Agent"
+hooks:
+  - post_tool_call
+  - pre_llm_call
+  - on_session_end

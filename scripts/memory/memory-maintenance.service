@@ -1,0 +1,9 @@
+[Unit]
+Description=Memory System Maintenance (decay scan + health check)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/simon/.hermes/scripts/memory/decay_scan_cron.sh
+StandardOutput=append:/home/simon/.hermes/scripts/memory/cron.log
+StandardError=append:/home/simon/.hermes/scripts/memory/cron.log

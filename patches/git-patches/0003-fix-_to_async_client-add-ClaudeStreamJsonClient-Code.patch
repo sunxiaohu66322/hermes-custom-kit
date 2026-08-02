@@ -1,0 +1,42 @@
+From 13350df85bc1aa47a1525b2ac550810d6b7cf4b9 Mon Sep 17 00:00:00 2001
+From: Simon Sun <simon@hermes.local>
+Date: Sat, 1 Aug 2026 09:07:24 +0800
+Subject: [PATCH 03/10] =?UTF-8?q?fix:=20=5Fto=5Fasync=5Fclient=20add=20Cla?=
+ =?UTF-8?q?udeStreamJsonClient+CodexStreamJsonClient=20branches=20?=
+ =?UTF-8?q?=E2=80=94=20fixes=20=5Fidle=5Ftimeout=20crash=20(88=20failures)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ agent/auxiliary_client.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index 2f52a57aa8..cf21ce2d55 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -4606,6 +4606,20 @@ def _to_async_client(sync_client, model: str, is_vision: bool = False):
+             return sync_client, model
+     except ImportError:
+         pass
++    # ClaudeStreamJsonClient (luban provider) — sync subprocess transport,
++    # not a real async OpenAI client. Return as-is to preserve subprocess comms.
++    try:
++        from plugins.model_providers.claude_code.claude_client import ClaudeStreamJsonClient
++        if isinstance(sync_client, ClaudeStreamJsonClient):
++            return sync_client, model
++    except ImportError:
++        pass
++    try:
++        from plugins.model_providers.mogong.codex_client import CodexStreamJsonClient
++        if isinstance(sync_client, CodexStreamJsonClient):
++            return sync_client, model
++    except ImportError:
++        pass
+ 
+     async_kwargs = {
+         "api_key": sync_client.api_key,
+-- 
+2.34.1
+

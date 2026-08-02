@@ -1,0 +1,6 @@
+name: tokenjuice-compress
+version: 1.0.0
+description: "Compress verbose tool output with TokenJuice before it enters LLM context. Saves tokens on terminal, read_file, search_files, web_extract output."
+author: "Hermes System"
+hooks:
+  - transform_tool_result

@@ -1,0 +1,779 @@
+﻿{
+    "generated_at":  "2026-06-29 23:00:26",
+    "node":  "103-local",
+    "total_count":  76,
+    "by_active":  [
+                      {
+                          "name":  "",
+                          "count":  76
+                      }
+                  ],
+    "by_node":  [
+                    {
+                        "name":  "",
+                        "count":  76
+                    }
+                ],
+    "projects":  [
+                     {
+                         "path":  "I:\\.hermes",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 23:00:15",
+                         "days_since_modified":  0,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  656
+                     },
+                     {
+                         "path":  "I:\\.codex",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-29 22:59:39",
+                         "days_since_modified":  0,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  3162
+                     },
+                     {
+                         "path":  "I:\\.trae",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 22:53:40",
+                         "days_since_modified":  0,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  71
+                     },
+                     {
+                         "path":  "I:\\全自动PDD采集解析_V2.7_po",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-29 22:13:45",
+                         "days_since_modified":  0,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  406
+                     },
+                     {
+                         "path":  "I:\\xmind_asar",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-29 22:42:21",
+                         "days_since_modified":  0,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  200
+                     },
+                     {
+                         "path":  "I:\\trae",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 20:03:41",
+                         "days_since_modified":  0.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  14
+                     },
+                     {
+                         "path":  "I:\\.claude",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 19:24:20",
+                         "days_since_modified":  0.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  74
+                     },
+                     {
+                         "path":  "I:\\skill-hub-manager",
+                         "node":  "103-I-root",
+                         "language":  "Rust",
+                         "last_modified":  "2026-06-29 19:20:50",
+                         "days_since_modified":  0.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  140
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\desktop",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 18:49:42",
+                         "days_since_modified":  0.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  178
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\everything-bridge",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 18:17:29",
+                         "days_since_modified":  0.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  2
+                     },
+                     {
+                         "path":  "I:\\xmind_unpack99",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-29 00:23:30",
+                         "days_since_modified":  0.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  210
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\tools",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 01:25:54",
+                         "days_since_modified":  0.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1253
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\core",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-29 02:32:04",
+                         "days_since_modified":  0.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  23
+                     },
+                     {
+                         "path":  "I:\\tmp",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-28 22:34:47",
+                         "days_since_modified":  1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  50
+                     },
+                     {
+                         "path":  "I:\\xmind_verify_hook",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 20:52:57",
+                         "days_since_modified":  1.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  210
+                     },
+                     {
+                         "path":  "I:\\xmind_verify_current",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 17:06:25",
+                         "days_since_modified":  1.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "I:\\xmind_verify_all",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 17:07:07",
+                         "days_since_modified":  1.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  3
+                     },
+                     {
+                         "path":  "I:\\xmind_temp",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 18:44:43",
+                         "days_since_modified":  1.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  420
+                     },
+                     {
+                         "path":  "I:\\xmind_payment_analysis",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 18:41:11",
+                         "days_since_modified":  1.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  2
+                     },
+                     {
+                         "path":  "I:\\.obsidian-projects",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 17:04:49",
+                         "days_since_modified":  1.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  12
+                     },
+                     {
+                         "path":  "I:\\react-flow-demo",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-28 02:00:58",
+                         "days_since_modified":  1.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  7
+                     },
+                     {
+                         "path":  "I:\\xmind_unpack2",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 01:45:59",
+                         "days_since_modified":  1.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  197
+                     },
+                     {
+                         "path":  "I:\\simonapp2",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-28 01:51:53",
+                         "days_since_modified":  1.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  38
+                     },
+                     {
+                         "path":  "I:\\xmind_inspect",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-28 01:27:47",
+                         "days_since_modified":  1.9,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  3
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\apps\\mindflow",
+                         "node":  "103-D-SimonApp-apps",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-27 23:40:15",
+                         "days_since_modified":  2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  6
+                     },
+                     {
+                         "path":  "I:\\tools",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-27 21:22:29",
+                         "days_since_modified":  2.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  2
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\apps\\ai-mindmap",
+                         "node":  "103-D-SimonApp-apps",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-27 21:11:03",
+                         "days_since_modified":  2.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  140
+                     },
+                     {
+                         "path":  "I:\\codex_anthropic_home",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-27 21:22:28",
+                         "days_since_modified":  2.1,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  21
+                     },
+                     {
+                         "path":  "I:\\6-25",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-25 13:40:21",
+                         "days_since_modified":  4.4,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  15
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\Ai_zhishiku",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 05:19:03",
+                         "days_since_modified":  7.7,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  10
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\douyin-downloader",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 05:19:02",
+                         "days_since_modified":  7.7,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  56
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\chatall_frontend",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-22 02:05:39",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\chatall_backend",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:05:38",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  3
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\test_mcp_site",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:08:45",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\Molt",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-22 02:08:37",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  405
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\ai-arena",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-22 02:05:28",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  29
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\ai_apis",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 01:21:03",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\arena_local_bridge",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:05:33",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\temp_video_sub",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-22 02:09:18",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  196
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\Scripts",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:08:41",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  8
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\gemini_web_api",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:05:15",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  7
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\deepseek_web_api",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:05:43",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\resize_tools",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:02:14",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\video-lecture-notes",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:08:47",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  11
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\SP-MCP",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:08:44",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  3
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\copyright_project",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-22 02:05:44",
+                         "days_since_modified":  7.9,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  29
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\gemini-voyager",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-19 16:18:32",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  372
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\agent-browser",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-19 16:15:45",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  46
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\everything-claude-code",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-19 16:18:13",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  320
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\Writingway",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-19 16:23:16",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  95
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\ChatALL",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-06-19 16:16:40",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  157
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\custom-manager",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-06-19 16:16:53",
+                         "days_since_modified":  10.3,
+                         "active":  "active",
+                         "codegraph_indexed":  true,
+                         "file_count":  40
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\cutefiles",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "PHP",
+                         "last_modified":  "2026-06-14 18:53:45",
+                         "days_since_modified":  15.2,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  14
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\novel_toolkit",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-06-11 03:34:01",
+                         "days_since_modified":  18.8,
+                         "active":  "active",
+                         "codegraph_indexed":  false,
+                         "file_count":  13
+                     },
+                     {
+                         "path":  "I:\\hermes",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-05-25 02:34:44",
+                         "days_since_modified":  35.9,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  5
+                     },
+                     {
+                         "path":  "I:\\Hermes-Cloud-Agents",
+                         "node":  "103-I-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-05-24 17:41:46",
+                         "days_since_modified":  36.2,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  3
+                     },
+                     {
+                         "path":  "I:\\hermes-agents",
+                         "node":  "103-I-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-05-24 03:06:24",
+                         "days_since_modified":  36.8,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  7
+                     },
+                     {
+                         "path":  "I:\\claude-code-src",
+                         "node":  "103-I-root",
+                         "language":  "TypeScript",
+                         "last_modified":  "2026-05-23 13:22:37",
+                         "days_since_modified":  37.4,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  39
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\asset-sync",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-05-21 02:11:21",
+                         "days_since_modified":  39.9,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\image-server",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-05-07 01:17:52",
+                         "days_since_modified":  53.9,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\Launcher",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-05-04 23:48:36",
+                         "days_since_modified":  56,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  14
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\apps\\novel_writer_v2",
+                         "node":  "103-D-SimonApp-apps",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-29 21:26:25",
+                         "days_since_modified":  61.1,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  63
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\temp",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  2
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\temp_buzz",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  175
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\simonAppChatALL",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  156
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\data_cleaning_module",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  4
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\memory_archive",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  2
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\tests",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  7
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\桌面快捷方式",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\项目快捷入口",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  30
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\桌面",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\web",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  11
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\个性化设定",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "Python",
+                         "last_modified":  "2026-04-20 22:51:54",
+                         "days_since_modified":  70,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  1
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\.claude",
+                         "node":  "103-D-SimonApp-root",
+                         "language":  "JavaScript",
+                         "last_modified":  "2026-04-17 08:25:00",
+                         "days_since_modified":  73.6,
+                         "active":  "maintaining",
+                         "codegraph_indexed":  false,
+                         "file_count":  16
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\apps\\aas_rpa",
+                         "node":  "103-D-SimonApp-apps",
+                         "language":  "Python",
+                         "last_modified":  "2026-01-24 15:30:16",
+                         "days_since_modified":  156.3,
+                         "active":  "dormant",
+                         "codegraph_indexed":  false,
+                         "file_count":  32
+                     },
+                     {
+                         "path":  "D:\\SimonApp\\apps\\novel_writer",
+                         "node":  "103-D-SimonApp-apps",
+                         "language":  "Python",
+                         "last_modified":  "2026-01-13 15:47:18",
+                         "days_since_modified":  167.3,
+                         "active":  "dormant",
+                         "codegraph_indexed":  false,
+                         "file_count":  79
+                     }
+                 ]
+}

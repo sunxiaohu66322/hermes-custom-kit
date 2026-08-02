@@ -1,0 +1,6 @@
+name: voice-correction
+version: 1.0.0
+description: "语音输入纠错 — 3层纠错架构（规则+模糊+LLM语义），纠正闪电说语音输入法的同音/近音错误"
+author: "Hermes Agent"
+hooks:
+  - pre_llm_call

@@ -1,0 +1,8 @@
+{"generated_at":"2026-06-29 23:01:40","node":"101-remote","projects":[
+{"path":"/home/simon/SimonApp/api-probe-18792/","node":"101-remote","language":"JavaScript","last_modified":"2026-04-26 20:39:29","days_since_modified":64,"active":"maintaining","codegraph_indexed":false,"file_count":2},
+{"path":"/home/simon/SimonApp/novelforge/","node":"101-remote","language":"Python","last_modified":"2026-05-06 17:30:16","days_since_modified":54,"active":"maintaining","codegraph_indexed":false,"file_count":19},
+{"path":"/home/simon/SimonApp/PlotPilot/","node":"101-remote","language":"Python","last_modified":"2026-05-04 04:36:12","days_since_modified":56,"active":"maintaining","codegraph_indexed":false,"file_count":682},
+{"path":"/home/simon/SimonApp/port-registry/","node":"101-remote","language":"JavaScript","last_modified":"2026-06-22 04:30:45","days_since_modified":7,"active":"active","codegraph_indexed":false,"file_count":5},
+{"path":"/home/simon/SimonApp/scripts/","node":"101-remote","language":"Python","last_modified":"2026-04-17 08:48:13","days_since_modified":73,"active":"maintaining","codegraph_indexed":false,"file_count":2},
+{"path":"/home/simon/SimonApp/workspace/","node":"101-remote","language":"Python","last_modified":"2026-05-04 19:18:06","days_since_modified":56,"active":"maintaining","codegraph_indexed":false,"file_count":17}
+]}

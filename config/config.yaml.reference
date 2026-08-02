@@ -1,0 +1,196 @@
+custom_providers:
+- api_key: YOUR_API_KEY_HERE
+  api_mode: anthropic_messages
+  base_url: http://192.168.0.101:15722
+  model: xopglm52
+  models:
+    xopdeepseekv4flash:
+      context_length: 1000000
+      name: xopdeepseekv4flash
+    xopdeepseekv4pro:
+      context_length: 1000000
+      name: xopdeepseekv4pro
+    xopglm52:
+      context_length: 500000
+      name: xopglm52
+  name: wsl-v3
+- api_key: YOUR_API_KEY_HERE
+  api_mode: anthropic_messages
+  base_url: https://maas-coding-api.cn-huabei-1.xf-yun.com/anthropic
+  model: xopqwen35v35b
+  models:
+    xopqwen35v35b:
+      context_length: 128000
+      name: xopqwen35v35b
+  name: xfyun-vision
+agent_capabilities:
+  luban:
+    can_write_103: true
+    filesystem: 103全盘经/mnt + WSL原生fs
+    location: 103-WSL
+    strengths:
+    - 代码编写
+    - 脚本工具
+    - 架构设计
+    - 逆向分析
+    toolchain: linux
+  mogong:
+    can_write_103: true
+    filesystem: 103全盘
+    location: 103-WSL
+    strengths:
+    - 执行
+    - patch
+    - 测试
+    - 部署
+    - GUI操作
+    toolchain: windows
+  note: 两者同机103,文件互通经/mnt. 拆分时不考虑文件访问障碍,按工具链+擅长派单
+  shared_filesystem: true
+modelVisibility:
+  copilot:
+    mode: all
+  custom:biancheng.99code.me:
+    mode: all
+  custom:dongfeng2:
+    mode: all
+  custom:maas-coding-api.cn-huabei-1.xf-yun.com:
+    mode: all
+  custom:xfyun2:
+    mode: all
+  custom:zhipu-flash:
+    mode: all
+  custom:东风三号-(biancheng):
+    mode: all
+  custom:讯飞1#xopglm52:
+    mode: all
+  custom:讯飞一号-(xfyun1):
+    mode: all
+  deepseek:
+    mode: all
+  minimax:
+    mode: all
+  openai-api:
+    mode: all
+  openrouter:
+    mode: all
+  xfyun1:
+    mode: all
+  zai:
+    mode: all
+auxiliary:
+  hallucination_check:
+    api_key: YOUR_API_KEY_HERE
+    base_url: http://192.168.0.101:15722
+    model: xopglm52
+    provider: custom:wsl-v3
+    timeout: 20
+  software_factory:
+    roles:
+      coder_worker:
+        model: xopglm52
+        provider: custom:wsl-v3
+      developer_main:
+        model: xopglm52
+        provider: luban
+      developer_secondary:
+        model: xopglm52
+        provider: mogong
+      lead_agent:
+        model: xopglm52
+        provider: custom:wsl-v3
+      memory_manager:
+        model: xopglmv47flash
+        provider: custom:wsl-v3
+      project_manager:
+        model: xopglmv47flash
+        provider: custom:wsl-v3
+      reviewer:
+        model: xopglm52
+        provider: custom:wsl-v3
+      tester:
+        model: xopglm52
+        provider: custom:wsl-v3
+delegation:
+  api_mode: chat_completions
+  max_concurrent_children: 8
+  max_spawn_depth: 3
+  model: xopglm52
+  orchestrator_enabled: true
+  provider: luban
+
+# ═══ 插件启用列表 ═══
+plugins:
+  disabled:
+  - phoenix-full
+  enabled:
+  - anti-loop-breaker
+  - api-gateway-guard
+  - compounding-log
+  - course-correct
+  - dispatch-guard
+  - error-deep-memory
+  - memos-local-plugin
+  - memtensor
+  - phoenix-v7
+  - search-router
+  - skill-distillation
+  - skill-usage-notifier
+  - task-tree-sync
+  - tokenjuice-compress
+  - voice-correction
+
+# ═══ 软件工厂角色模型配置 ═══
+software_factory:
+  roles:
+    lead_agent:
+      model: xopglm52
+      provider: custom:wsl-v3
+    project_manager:
+      model: xopglmv47flash
+      provider: custom:wsl-v3
+    developer_main:
+      model: xopglm52
+      provider: luban
+    developer_secondary:
+      model: xopglm52
+      provider: mogong
+    coder_worker:
+      model: xopdeepseekv4flash
+      provider: custom:wsl-v3
+    reviewer:
+      model: xopdeepseekv4flash
+      provider: custom:wsl-v3
+    tester:
+      model: xopdeepseekv4flash
+      provider: custom:wsl-v3
+    memory_manager:
+      model: xopglmv47flash
+      provider: custom:wsl-v3
+
+# ═══ 模型可见性 ═══
+modelVisibility:
+  custom:xfyun2:
+    mode: all
+  custom:dongfeng2:
+    mode: all
+  custom:zhipu-flash:
+    mode: all
+  custom:东风三号-(biancheng):
+    mode: all
+  custom:讯飞1#xopglm52:
+    mode: all
+  custom:讯飞一号-(xfyun1):
+    mode: all
+  custom:maas-coding-api.cn-huabei-1.xf-yun.com:
+    mode: all
+  zai:
+    mode: all
+  minimax:
+    mode: all
+  deepseek:
+    mode: all
+  copilot:
+    mode: all
+  openrouter:
+    mode: all

@@ -1,0 +1,22 @@
+{
+  "api_key": "UPSTREAM_API_KEY_ENV",
+  "base_url": "https://maas-coding-api.cn-huabei-1.xf-yun.com/anthropic",
+  "primary_model": "xopglm52",
+  "fallback_model": "xopglm52",
+  "listen_port": 15722,
+  "grab_retry_count": 400,
+  "grab_retry_ms": 1000,
+  "stream_idle_timeout_ms": 45000,
+  "connect_timeout_ms": 15000,
+  "first_byte_timeout_ms": 15000,
+  "max_stream_resend": 5,
+  "request_total_timeout_ms": 420000,
+  "model_map": {
+    "glm-5.2": "xopglm52",
+    "claude-sonnet-4-6": "xopglm52",
+    "claude-sonnet-5": "xopglm52",
+    "claude-opus-4-8": "xopglm52",
+    "claude-opus-4": "xopglm52",
+    "claude-fable-5": "xopglm52"
+  }
+}

@@ -1,0 +1,10 @@
+name: error-deep-memory
+version: 1.0.0
+description: "错误闭环 — 工具报错自动捕获+签名归一化+去重+注入提醒+反思消化。借鉴 OpenClaw 梦境 after_tool_call 闭环，3 钩子闭环：post_tool_call 捕获 / pre_llm_call 提醒 / on_session_end 反思清空"
+author: "Hermes Agent"
+hooks:
+  - post_tool_call
+  - pre_llm_call
+  - on_session_end
+commands:
+  - error-loop

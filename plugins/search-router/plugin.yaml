@@ -1,0 +1,6 @@
+name: search-router
+version: 1.0.0
+description: "智能搜索路由 — 分析用户任务类型，自动注入对应搜索渠道建议。基于 search-sources-handbook.md 的11渠道分类，避免AI每次都只搜一个渠道"
+author: "Hermes Agent"
+hooks:
+  - pre_llm_call

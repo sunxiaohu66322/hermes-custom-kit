@@ -1,0 +1,110 @@
+From 997fb3245f0f485f218f3c1c209950887eceab3e Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@local>
+Date: Sun, 2 Aug 2026 01:23:28 +0800
+Subject: [PATCH 07/10] =?UTF-8?q?config:=20increase=20claude=20pool=20size?=
+ =?UTF-8?q?=203=E2=86=928=20(match=20user's=208-parallel=20claude=20agents?=
+ =?UTF-8?q?=20usage)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../claude-code/claude_client.py              | 29 +++++++++++++++++--
+ tools/delegate_tool.py                        | 13 +++++----
+ 2 files changed, 33 insertions(+), 9 deletions(-)
+
+diff --git a/plugins/model-providers/claude-code/claude_client.py b/plugins/model-providers/claude-code/claude_client.py
+index 3e1dde0c0f..75b5388e3b 100644
+--- a/plugins/model-providers/claude-code/claude_client.py
++++ b/plugins/model-providers/claude-code/claude_client.py
+@@ -55,6 +55,29 @@ _DEFAULT_ARGS = [
+     "--verbose",
+ ]
+ 
++# ===== Module-level shared PROCESS POOL =====
++# All ClaudeStreamJsonClient instances share N claude processes (default 8)
++# so concurrent delegate_task calls run in parallel instead of serializing on
++# one subprocess stdin/stdout. Each slot is an independent claude process with
++# its own session id. ponytail: list-of-slots with per-slot locks is enough at
++# this concurrency level; swap to a real worker queue if pool_size grows large.
++try:
++    _pool_size = int(os.environ.get("HERMES_CLAUDE_POOL_SIZE", "8") or "8")
++except (TypeError, ValueError):
++    _pool_size = 8
++if _pool_size < 1:
++    _pool_size = 8
++
++_shared_proc_pool: List[Optional[subprocess.Popen]] = [None] * _pool_size
++_shared_proc_locks: List[threading.Lock] = [threading.Lock() for _ in range(_pool_size)]
++_shared_proc_busy: List[bool] = [False] * _pool_size
++_shared_slot_last_active: List[float] = [0.0] * _pool_size
++_shared_slot_call_count: List[int] = [0] * _pool_size
++
++# Aggregate counters kept for log continuity / back-compat diagnostics.
++_shared_last_active: float = 0.0
++_shared_call_count: int = 0
++
+ 
+ def _resolve_command() -> str:
+     """Find the claude CLI binary robustly.
+@@ -559,11 +582,11 @@ def get_shared_client(**kwargs) -> "ClaudeStreamJsonClient":
+ # ponytail: list-of-slots with per-slot locks is enough at this concurrency
+ # level; swap to a real worker queue only if pool_size grows large.
+ try:
+-    _pool_size = int(os.environ.get("HERMES_CLAUDE_POOL_SIZE", "3") or "3")
++    _pool_size = int(os.environ.get("HERMES_CLAUDE_POOL_SIZE", "8") or "8")
+ except (TypeError, ValueError):
+-    _pool_size = 3
++    _pool_size = 8
+ if _pool_size < 1:
+-    _pool_size = 3
++    _pool_size = 8
+ 
+ _shared_proc_pool: List[Optional[subprocess.Popen]] = [None] * _pool_size
+ _shared_proc_locks: List[threading.Lock] = [threading.Lock() for _ in range(_pool_size)]
+diff --git a/tools/delegate_tool.py b/tools/delegate_tool.py
+index a9d2842bb7..f85a32b8b4 100644
+--- a/tools/delegate_tool.py
++++ b/tools/delegate_tool.py
+@@ -20,9 +20,8 @@ never the child's intermediate tool calls or reasoning.
+ import enum
+ import json
+ import logging
+-
+-logger = logging.getLogger(__name__)
+ import os
++import re
+ import threading
+ import time
+ from concurrent.futures import (
+@@ -31,6 +30,8 @@ from concurrent.futures import (
+ )
+ from typing import Any, Dict, List, Optional
+ 
++logger = logging.getLogger(__name__)
++
+ from toolsets import TOOLSETS
+ 
+ # Sentinel value used by the runtime provider system for providers that are
+@@ -3198,14 +3199,14 @@ def _resolve_delegation_credentials(cfg: dict, parent_agent, goal: Optional[str]
+     # 'mogong' without requiring the caller to set delegation.provider.
+     if configured_provider in (None, "custom") and goal:
+         _goal_lower = goal.lower()
+-        _code_edit_re = re.compile(r"(写|改|修|bug|fix|refactor).*(\.py|\.js|\.ts)", re.IGNORECASE)
+-        _ops_re = re.compile(r"(安装|部署|配置|install|deploy|config)", re.IGNORECASE)
+-        if _code_edit_re.search(goal) or (_code_edit_re.search(_goal_lower) and re.search(r"\.(py|js|ts)", _goal_lower)):
++        _has_code_action = bool(re.search(r"写|改|修|bug|fix|refactor", _goal_lower))
++        _has_code_ext = bool(re.search(r"\.(py|js|ts)\b", _goal_lower))
++        if _has_code_action and _has_code_ext:
+             configured_provider = "luban"
+             logger.info(
+                 "delegation credential route: goal matched code-edit keywords -> provider='luban'"
+             )
+-        elif _ops_re.search(_goal_lower):
++        elif re.search(r"安装|部署|配置|install|deploy|config", _goal_lower):
+             configured_provider = "mogong"
+             logger.info(
+                 "delegation credential route: goal matched setup/deploy keywords -> provider='mogong'"
+-- 
+2.34.1
+

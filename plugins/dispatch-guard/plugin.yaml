@@ -1,0 +1,7 @@
+name: dispatch-guard
+version: 1.7.0
+description: "Dispatch guard v1.7 — blocks coding AND ops from orchestrators, simple edits (<20 lines) exempt, non-code files (.md/.json/.yaml) exempt, forces delegation to luban/mogong for complex work"
+author: "Hermes"
+hooks:
+  - pre_tool_call
+  - post_tool_call

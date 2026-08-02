@@ -1,0 +1,7 @@
+name: anti-loop-breaker
+version: "1.1.0"
+description: "反循环熔断器v1.1 - 检测连续无新进展+白名单豁免(编码迭代不算循环), 强行转人工"
+author: "Simon"
+hooks:
+  - post_llm_call
+  - pre_llm_call

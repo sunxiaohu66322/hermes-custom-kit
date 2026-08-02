@@ -1,0 +1,7 @@
+name: skill-distillation
+version: 1.0.0
+description: "技能蒸馏层自动触发 — 会话结束自动生成Experience + candidate待审提醒注入。3钩子闭环: on_session_end生成 / pre_llm_call提醒"
+author: "Hermes Agent"
+hooks:
+  - on_session_end
+  - pre_llm_call

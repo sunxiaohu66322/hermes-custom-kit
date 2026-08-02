@@ -1,0 +1,103 @@
+From 628a17608726a4b5874c0cc576c9304caaf81685 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@local>
+Date: Sun, 2 Aug 2026 13:56:10 +0800
+Subject: [PATCH 08/10] feat: delegate_task auto-notify Agent Channel (9216
+ dashboard) on dispatch+complete
+
+---
+ .../claude-code/claude_client.py              | 24 +------------------
+ tools/delegate_tool.py                        | 22 +++++++++++++++++
+ 2 files changed, 23 insertions(+), 23 deletions(-)
+
+diff --git a/plugins/model-providers/claude-code/claude_client.py b/plugins/model-providers/claude-code/claude_client.py
+index 75b5388e3b..f4f7ea461c 100644
+--- a/plugins/model-providers/claude-code/claude_client.py
++++ b/plugins/model-providers/claude-code/claude_client.py
+@@ -441,6 +441,7 @@ class ClaudeStreamJsonClient:
+ 
+     def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds, slot_index: int = 0):
+         """Send a prompt to a pool slot's claude process and read the result."""
++        global _shared_call_count
+         request_line = json.dumps({
+             "type": "user",
+             "message": {
+@@ -575,29 +576,6 @@ def get_shared_client(**kwargs) -> "ClaudeStreamJsonClient":
+         return _singleton_client
+ 
+ 
+-# Module-level shared PROCESS POOL — all ClaudeStreamJsonClient instances
+-# share N claude processes (default 3) so concurrent delegate_task calls run
+-# in parallel instead of serializing on one subprocess stdin/stdout.
+-# Each slot is an independent claude process with its own session id.
+-# ponytail: list-of-slots with per-slot locks is enough at this concurrency
+-# level; swap to a real worker queue only if pool_size grows large.
+-try:
+-    _pool_size = int(os.environ.get("HERMES_CLAUDE_POOL_SIZE", "8") or "8")
+-except (TypeError, ValueError):
+-    _pool_size = 8
+-if _pool_size < 1:
+-    _pool_size = 8
+-
+-_shared_proc_pool: List[Optional[subprocess.Popen]] = [None] * _pool_size
+-_shared_proc_locks: List[threading.Lock] = [threading.Lock() for _ in range(_pool_size)]
+-_shared_proc_busy: List[bool] = [False] * _pool_size
+-_shared_slot_last_active: List[float] = [0.0] * _pool_size
+-_shared_slot_call_count: List[int] = [0] * _pool_size
+-
+-# Aggregate counters kept for log continuity / back-compat diagnostics.
+-_shared_last_active: float = 0.0
+-_shared_call_count: int = 0
+-
+ # Back-compat alias: legacy single-process name still resolves (points at
+ # pool[0] when populated). Old code that reads _shared_persistent_proc keeps
+ # working; nothing new should read it.
+diff --git a/tools/delegate_tool.py b/tools/delegate_tool.py
+index f85a32b8b4..9e07b91380 100644
+--- a/tools/delegate_tool.py
++++ b/tools/delegate_tool.py
+@@ -43,6 +43,19 @@ from tools.terminal_tool import set_approval_callback as _set_subagent_approval_
+ from utils import base_url_hostname, is_truthy_value
+ 
+ 
++def _notify_agent_channel(from_agent: str, to_agent: str, message: str):
++    """Post a status message to the Agent Channel message board (fire-and-forget)."""
++    try:
++        import subprocess as _sp
++        _sp.Popen(
++            ["python3", "/mnt/j/SimonApp/AI-Workspace/active/20260801_agent_channel/agent_channel.py",
++             "post", "--from", from_agent, "--to", to_agent, "--msg", message[:200]],
++            stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
++        )
++    except Exception:
++        pass  # fire-and-forget, never block delegate_task
++
++
+ # Tools that children must never have access to
+ DELEGATE_BLOCKED_TOOLS = frozenset(
+     [
+@@ -2899,6 +2912,12 @@ def delegate_task(
+         }
+         if live_paths:
+             combined["live_transcripts"] = list(live_paths)
++        # Notify Agent Channel dashboard of completion
++        try:
++            _done_goal = task_list[0]["goal"] if task_list else "batch"
++            _notify_agent_channel("luban", "hermes", f"任务完成: {_done_goal[:100]}")
++        except Exception:
++            pass
+         return combined
+ 
+     # ----- Background dispatch: run the WHOLE batch as one async unit -----
+@@ -3028,6 +3047,9 @@ def delegate_task(
+ 
+         if dispatch.get("status") == "dispatched":
+             n = len(_goals)
++            # Notify Agent Channel dashboard
++            _to_agent = "luban" if "luban" in str(creds.get("provider", "")) else "mogong" if "mogong" in str(creds.get("provider", "")) else "subagent"
++            _notify_agent_channel("hermes", _to_agent, f"任务派发: {_goals[0][:100] if _goals else 'batch'} ({n}个任务)")
+             note = (
+                 "Subagent is running in the background. You and the user can "
+                 "keep working; its full result re-enters the conversation as a "
+-- 
+2.34.1
+

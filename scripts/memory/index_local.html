@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel Hub v2 — 9121 新哨兵</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .tab-active { background-color: #1e40af; color: white; }
+  .tab-inactive { background-color: #1f2937; color: #9ca3af; }
+  .tab-inactive:hover { background-color: #374151; color: white; }
+  .status-ok { color: #10b981; }
+  .status-warn { color: #f59e0b; }
+  .status-error { color: #ef4444; }
+  .status-unknown { color: #9ca3af; }
+  .badge-ok { background-color: #10b981; color: white; }
+  .badge-warn { background-color: #f59e0b; color: white; }
+  .badge-error { background-color: #ef4444; color: white; }
+  .badge-unknown { background-color: #6b7280; color: white; }
+  .badge-core { background-color: #1e40af; color: white; }
+  .badge-non-core { background-color: #6b7280; color: white; }
+  .badge-stale { background-color: #f59e0b; color: white; }
+  .loading { display: inline-block; width: 16px; height: 16px; border: 2px solid #374151; border-top-color: white; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .card-hover:hover { background-color: #1f2937; }
+  pre { white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+
+<div class="max-w-7xl mx-auto p-4">
+  <!-- 顶部标题栏 -->
+  <header class="flex items-center justify-between mb-6 pb-4 border-b border-gray-700">
+    <div>
+      <h1 class="text-2xl font-bold">🛡️ Sentinel Hub v2</h1>
+      <p class="text-sm text-gray-400 mt-1">9121 新哨兵 · 四标签页监控 · <span id="last-update" class="text-gray-500">加载中...</span></p>
+    </div>
+    <div class="text-right">
+      <div class="text-3xl font-bold" id="health-score">--</div>
+      <div class="text-xs text-gray-400">健康分</div>
+    </div>
+  </header>
+
+  <!-- 主面板汇总 -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" id="summary-cards">
+    <div class="bg-gray-800 p-4 rounded-lg">
+      <div class="text-xs text-gray-400">项目代码</div>
+      <div class="text-2xl font-bold mt-1" id="sum-projects">--</div>
+      <div class="text-xs text-gray-500 mt-1" id="sum-projects-detail">--</div>
+    </div>
+    <div class="bg-gray-800 p-4 rounded-lg">
+      <div class="text-xs text-gray-400">服务运行</div>
+      <div class="text-2xl font-bold mt-1" id="sum-services">--</div>
+      <div class="text-xs text-gray-500 mt-1" id="sum-services-detail">--</div>
+    </div>
+    <div class="bg-gray-800 p-4 rounded-lg">
+      <div class="text-xs text-gray-400">Coding Agent</div>
+      <div class="text-2xl font-bold mt-1" id="sum-agents">--</div>
+      <div class="text-xs text-gray-500 mt-1" id="sum-agents-detail">--</div>
+    </div>
+    <div class="bg-gray-800 p-4 rounded-lg">
+      <div class="text-xs text-gray-400">经验胶囊</div>
+      <div class="text-2xl font-bold mt-1" id="sum-memory">--</div>
+      <div class="text-xs text-gray-500 mt-1" id="sum-memory-detail">--</div>
+    </div>
+  </div>
+
+  <!-- 扣分明细 -->
+  <div id="deductions" class="mb-6 hidden">
+    <div class="bg-yellow-900/30 border border-yellow-700 p-3 rounded-lg">
+      <div class="text-sm text-yellow-300 font-bold mb-1">⚠️ 健康分扣分明细</div>
+      <ul id="deductions-list" class="text-xs text-yellow-200 list-disc list-inside"></ul>
+    </div>
+  </div>
+
+  <!-- 标签页切换 -->
+  <div class="flex gap-2 mb-4 border-b border-gray-700 pb-2">
+    <button class="tab-btn tab-active px-4 py-2 rounded-t-lg text-sm font-medium" data-tab="projects">📁 项目代码</button>
+    <button class="tab-btn tab-inactive px-4 py-2 rounded-t-lg text-sm font-medium" data-tab="services">⚙️ 服务运行</button>
+    <button class="tab-btn tab-inactive px-4 py-2 rounded-t-lg text-sm font-medium" data-tab="agents">🤖 Coding Agent</button>
+    <button class="tab-btn tab-inactive px-4 py-2 rounded-t-lg text-sm font-medium" data-tab="memory">🧠 经验胶囊</button>
+    <button class="tab-btn tab-inactive px-4 py-2 rounded-t-lg text-sm font-medium" data-tab="repair">🔧 鲁班维修</button>
+  </div>
+
+  <!-- 标签页内容 -->
+  <div id="tab-projects" class="tab-content">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">项目代码监控</h2>
+      <button onclick="loadTab('projects')" class="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">刷新</button>
+    </div>
+    <div id="projects-content"><div class="loading"></div> 加载中...</div>
+  </div>
+
+  <div id="tab-services" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">服务运行监控 <span class="text-xs text-gray-500">(数据源: 9120 旧哨兵)</span></h2>
+      <button onclick="loadTab('services')" class="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">刷新</button>
+    </div>
+    <div id="services-content"><div class="loading"></div> 加载中...</div>
+  </div>
+
+  <div id="tab-agents" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">Coding Agent 功能监控 <span class="text-xs text-gray-500">(每30分钟测试)</span></h2>
+      <button onclick="loadTab('agents')" class="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">刷新</button>
+    </div>
+    <div id="agents-content"><div class="loading"></div> 加载中...</div>
+  </div>
+
+  <div id="tab-memory" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">经验胶囊监控 <span class="text-xs text-gray-500">(4个 AI 的记忆经验)</span></h2>
+      <button onclick="loadTab('memory')" class="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">刷新</button>
+    </div>
+    <div id="memory-content"><div class="loading"></div> 加载中...</div>
+  </div>
+
+  <div id="tab-repair" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">🔧 鲁班维修历史 <span class="text-xs text-gray-500">(服务异常自动调鲁班修+3次失败Telegram)</span></h2>
+      <button onclick="loadTab('repair')" class="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">刷新</button>
+    </div>
+    <div id="repair-content"><div class="loading"></div> 加载中...</div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let currentTab = 'projects';
+
+// ─── 工具函数 ─────────────────────────────────────
+async function fetchJSON(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } catch (e) {
+    return { _error: e.message };
+  }
+}
+
+function fmtBytes(n) {
+  if (n == null) return '--';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function statusBadge(status) {
+  const cls = {ok: 'badge-ok', warn: 'badge-warn', error: 'badge-error', stale: 'badge-stale', never_tested: 'badge-unknown', unknown: 'badge-unknown'}[status] || 'badge-unknown';
+  const text = {ok: '✓ 正常', warn: '⚠ 警告', error: '✗ 错误', stale: '⏰ 过时', never_tested: '? 未测', unknown: '? 未知'}[status] || status;
+  return `<span class="${cls} text-xs px-2 py-0.5 rounded">${text}</span>`;
+}
+
+function tierBadge(tier) {
+  if (tier === 'core') return '<span class="badge-core text-xs px-2 py-0.5 rounded ml-1">核心</span>';
+  if (tier === 'non_core') return '<span class="badge-non-core text-xs px-2 py-0.5 rounded ml-1">非核心</span>';
+  return '<span class="bg-gray-700 text-xs px-2 py-0.5 rounded ml-1">未分类</span>';
+}
+
+// ─── 详情卡片展开/筛选(全局函数,供 onclick 调用) ─────────────────────────────
+function toggleProjDetail(idx) {
+  const tr = document.getElementById('proj-detail-' + idx);
+  if (tr) tr.classList.toggle('hidden');
+}
+
+function filterProj(filter) {
+  document.querySelectorAll('#proj-tbody tr').forEach(tr => {
+    if (tr.id && tr.id.startsWith('proj-detail-')) return;  // 跳过详情行
+    if (filter === 'all') { tr.style.display = ''; return; }
+    const tier = tr.dataset.tier;
+    const ret = tr.dataset.retention;
+    if (filter === 'core' || filter === 'non_core') {
+      tr.style.display = (tier === filter) ? '' : 'none';
+    } else {
+      tr.style.display = (ret === filter) ? '' : 'none';
+    }
+  });
+  // 切换按钮高亮
+  document.querySelectorAll('#proj-filter button').forEach(b => {
+    b.className = 'bg-gray-700 px-2 py-1 rounded hover:bg-gray-600';
+  });
+  const activeBtn = document.querySelector(`#proj-filter button[data-filter="${filter}"]`);
+  if (activeBtn) activeBtn.className = 'bg-blue-600 px-2 py-1 rounded';
+}
+
+function toggleSvcDetail(idx) {
+  const tr = document.getElementById('svc-detail-' + idx);
+  if (tr) tr.classList.toggle('hidden');
+}
+
+function filterSvc(filter) {
+  document.querySelectorAll('#svc-tbody tr').forEach(tr => {
+    if (tr.id && tr.id.startsWith('svc-detail-')) return;
+    if (filter === 'all') { tr.style.display = ''; return; }
+    const tier = tr.dataset.tier;
+    const ret = tr.dataset.retention;
+    if (filter === 'core' || filter === 'non_core') {
+      tr.style.display = (tier === filter) ? '' : 'none';
+    } else {
+      tr.style.display = (ret === filter) ? '' : 'none';
+    }
+  });
+  document.querySelectorAll('#svc-filter button').forEach(b => {
+    b.className = 'bg-gray-700 px-2 py-1 rounded hover:bg-gray-600';
+  });
+  const activeBtn = document.querySelector(`#svc-filter button[data-filter="${filter}"]`);
+  if (activeBtn) activeBtn.className = 'bg-blue-600 px-2 py-1 rounded';
+}
+
+// ─── 主面板加载 ───────────────────────────────────
+async function loadDashboard() {
+  const data = await fetchJSON('/api/dashboard');
+  if (data._error) {
+    document.getElementById('last-update').textContent = '加载失败: ' + data._error;
+    return;
+  }
+  document.getElementById('last-update').textContent = '更新于 ' + data.timestamp;
+  document.getElementById('health-score').textContent = data.overall_score;
+  const scoreEl = document.getElementById('health-score');
+  if (data.overall_score >= 80) scoreEl.className = 'text-3xl font-bold status-ok';
+  else if (data.overall_score >= 60) scoreEl.className = 'text-3xl font-bold status-warn';
+  else scoreEl.className = 'text-3xl font-bold status-error';
+
+  const s = data.summary;
+  document.getElementById('sum-projects').textContent = s.projects.total + ' 个';
+  document.getElementById('sum-projects-detail').textContent = `活跃 ${s.projects.active} · 索引 ${s.projects.codegraph_indexed}`;
+  document.getElementById('sum-services').textContent = s.services.total + ' 项';
+  document.getElementById('sum-services-detail').innerHTML = `<span class="status-ok">✓${s.services.ok}</span> <span class="status-warn">⚠${s.services.warn}</span> <span class="status-error">✗${s.services.error}</span>`;
+  document.getElementById('sum-agents').textContent = s.agents.total + ' 个';
+  document.getElementById('sum-agents-detail').innerHTML = `<span class="status-ok">✓${s.agents.ok}</span> <span class="status-warn">⏰${s.agents.stale}</span>`;
+  document.getElementById('sum-memory').textContent = s.memory.available ? (s.memory.total_files + ' 条') : '不可访问';
+  let memDetail = '来源: ' + (s.memory.source || '无');
+  if (s.memory.index_over_limit) memDetail += ' · <span class="status-error">INDEX超50行!</span>';
+  if (s.memory.latest_decay_report) memDetail += ' · 衰减报告: ' + s.memory.latest_decay_report;
+  document.getElementById('sum-memory-detail').innerHTML = memDetail;
+
+  // 扣分明细
+  const dedEl = document.getElementById('deductions');
+  const dedList = document.getElementById('deductions-list');
+  if (data.deductions && data.deductions.length > 0) {
+    dedList.innerHTML = data.deductions.map(d => `<li>${d}</li>`).join('');
+    dedEl.classList.remove('hidden');
+  } else {
+    dedEl.classList.add('hidden');
+  }
+}
+
+// ─── 项目代码 ─────────────────────────────────────
+async function loadProjects() {
+  const data = await fetchJSON('/api/projects');
+  const el = document.getElementById('projects-content');
+  if (data._error) { el.innerHTML = '<div class="text-red-400">加载失败: ' + data._error + '</div>'; return; }
+
+  let html = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">总项目</div><div class="text-xl font-bold">${data.total}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">活跃(≤30天)</div><div class="text-xl font-bold status-ok">${data.active}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">维护中(30-90天)</div><div class="text-xl font-bold status-warn">${data.maintaining}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">休眠(>90天)</div><div class="text-xl font-bold status-error">${data.dormant}</div></div>
+    </div>
+    <div class="bg-gray-800 p-3 rounded mb-4 text-sm">
+      <div class="text-xs text-gray-400 mb-2">📦 项目元信息(从OBS同步,含中文名/用途/保留建议)</div>
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">元信息覆盖</div><div class="font-bold">${data.metadata_count || 0}/${data.total}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">核心</div><div class="font-bold status-ok">${data.core_count || 0}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">非核心</div><div class="font-bold">${data.non_core_count || 0}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">保留(keep)</div><div class="font-bold status-ok">${data.keep_count || 0}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">待审(review)</div><div class="font-bold status-warn">${data.review_count || 0}</div></div>
+      </div>
+      <div class="text-center mt-2"><span class="text-red-400 font-bold">下线候选(retire): ${data.retire_count || 0}</span></div>
+    </div>
+    <div class="bg-gray-800 p-3 rounded mb-4 text-sm">
+      <div class="text-xs text-gray-400 mb-1">CodeGraph 索引覆盖</div>
+      <div class="flex items-center">
+        <div class="bg-gray-700 h-2 flex-1 rounded overflow-hidden mr-2">
+          <div class="bg-blue-600 h-full" style="width: ${data.total ? (data.codegraph_indexed / data.total * 100).toFixed(1) : 0}%"></div>
+        </div>
+        <span class="text-xs">${data.codegraph_indexed}/${data.total} (${data.total ? (data.codegraph_indexed / data.total * 100).toFixed(1) : 0}%)</span>
+      </div>
+    </div>
+  `;
+
+  // 语言分布
+  if (data.by_language && Object.keys(data.by_language).length > 0) {
+    html += '<div class="bg-gray-800 p-3 rounded mb-4 text-sm"><div class="text-xs text-gray-400 mb-2">语言分布</div><div class="flex flex-wrap gap-2">';
+    for (const [lang, count] of Object.entries(data.by_language).sort((a,b) => b[1] - a[1])) {
+      html += `<span class="bg-gray-700 text-xs px-2 py-1 rounded">${lang}: ${count}</span>`;
+    }
+    html += '</div></div>';
+  }
+
+  // 最新报告
+  if (data.latest_report) {
+    html += `<div class="bg-gray-800 p-3 rounded mb-4 text-sm"><div class="text-xs text-gray-400 mb-1">最新状态报告: ${data.latest_report}</div>`;
+    if (data.report_preview) {
+      html += `<pre class="text-xs text-gray-300 max-h-96 overflow-auto bg-gray-900 p-2 rounded">${data.report_preview.substring(0, 6000)}</pre>`;
+    }
+    html += '</div>';
+  }
+
+  // 项目列表 - 带筛选器和详情卡片
+  if (data.projects && data.projects.length > 0) {
+    html += `<div class="bg-gray-800 p-3 rounded text-sm">
+      <div class="flex justify-between items-center mb-2">
+        <div class="text-xs text-gray-400">项目清单(点击行展开详情卡片)</div>
+        <div class="flex gap-1 text-xs" id="proj-filter">
+          <button data-filter="all" class="bg-blue-600 px-2 py-1 rounded" onclick="filterProj('all')">全部 ${data.total}</button>
+          <button data-filter="core" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterProj('core')">核心 ${data.core_count || 0}</button>
+          <button data-filter="non_core" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterProj('non_core')">非核心 ${data.non_core_count || 0}</button>
+          <button data-filter="keep" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterProj('keep')">保留 ${data.keep_count || 0}</button>
+          <button data-filter="review" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterProj('review')">待审 ${data.review_count || 0}</button>
+          <button data-filter="retire" class="bg-gray-700 px-2 py-1 rounded hover:bg-red-900" onclick="filterProj('retire')">下线 ${data.retire_count || 0}</button>
+        </div>
+      </div>
+      <table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">中文名</th><th>路径</th><th>语言</th><th>层级</th><th>保留</th><th>活跃度</th><th>索引</th><th>最近修改</th></tr></thead><tbody id="proj-tbody">`;
+    for (let i = 0; i < data.projects.length; i++) {
+      const p = data.projects[i];
+      const activeCls = p.active === 'active' ? 'status-ok' : (p.active === 'maintaining' ? 'status-warn' : 'status-error');
+      const tierCls = p.tier === 'core' ? 'badge-core' : 'badge-non-core';
+      const retCls = p.retention === 'keep' ? 'status-ok' : (p.retention === 'retire' ? 'status-error' : 'status-warn');
+      const nameCn = p.name_cn || '<span class="text-gray-600">未命名</span>';
+      html += `<tr class="border-b border-gray-700 card-hover cursor-pointer" data-idx="${i}" data-tier="${p.tier || 'non_core'}" data-retention="${p.retention || 'review'}" onclick="toggleProjDetail(${i})">
+        <td class="py-1 font-medium">${nameCn}</td>
+        <td class="text-gray-400 max-w-xs truncate" title="${p.path || ''}">${(p.path || '--').substring(0, 40)}</td>
+        <td>${p.language || '--'}</td>
+        <td><span class="${tierCls} text-xs px-2 py-0.5 rounded">${p.tier === 'core' ? '核心' : '非核心'}</span></td>
+        <td class="${retCls}">${p.retention || '?'}</td>
+        <td class="${activeCls}">${p.active || '--'}</td>
+        <td>${p.codegraph_indexed ? '<span class="status-ok">✓</span>' : '<span class="text-gray-600">✗</span>'}</td>
+        <td class="text-gray-400">${p.last_modified || '--'}</td>
+      </tr>
+      <tr id="proj-detail-${i}" class="hidden">
+        <td colspan="8" class="bg-gray-900 p-3">
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div><span class="text-gray-400">中文名:</span> <span class="font-medium">${p.name_cn || '未命名'}</span></div>
+            <div><span class="text-gray-400">完整路径:</span> <span class="text-gray-300">${p.path || '--'}</span></div>
+            <div class="col-span-2"><span class="text-gray-400">用途:</span> <span class="text-gray-300">${p.purpose || '未填写'}</span></div>
+            <div><span class="text-gray-400">层级:</span> ${p.tier === 'core' ? '核心' : '非核心'}</div>
+            <div><span class="text-gray-400">保留建议:</span> <span class="${retCls}">${p.retention || '?'}</span></div>
+            <div><span class="text-gray-400">语言:</span> ${p.language || '--'}</div>
+            <div><span class="text-gray-400">文件数:</span> ${p.file_count || '--'}</div>
+            <div><span class="text-gray-400">活跃度:</span> <span class="${activeCls}">${p.active || '--'}</span></div>
+            <div><span class="text-gray-400">最近修改:</span> ${p.last_modified || '--'}</div>
+            <div><span class="text-gray-400">CodeGraph索引:</span> ${p.codegraph_indexed ? '✓ 已建' : '✗ 未建'}</div>
+            <div><span class="text-gray-400">所在节点:</span> ${p.node || '--'}</div>
+          </div>
+        </td>
+      </tr>`;
+    }
+    html += '</tbody></table></div>';
+  }
+  // CodeGraph 详细索引状态(异步加载,不阻塞主面板)
+  html += `<div id="codegraph-detail" class="bg-gray-800 p-3 rounded mt-4 text-sm">
+    <div class="text-xs text-gray-400 mb-2">CodeGraph 索引详细状态 <span class="text-gray-500">(异步加载,通过 SSH 跑 codegraph status)</span></div>
+    <div id="codegraph-detail-content"><div class="loading"></div> 加载中...</div>
+  </div>`;
+  el.innerHTML = html;
+  // 异步加载 CodeGraph 详细状态
+  loadCodegraphDetail();
+}
+
+async function loadCodegraphDetail() {
+  const el = document.getElementById('codegraph-detail-content');
+  if (!el) return;
+  try {
+    const data = await fetchJSON('/api/projects/codegraph');
+    if (data._error || data.error) {
+      el.innerHTML = `<div class="text-red-400">加载失败: ${data._error || data.error}</div>`;
+      return;
+    }
+    const total = data.total || 0;
+    const indexed = data.indexed || 0;
+    const results = data.results || [];
+    const cached = data.cached ? ' · <span class="text-gray-500">缓存</span>' : '';
+    const pct = total ? (indexed / total * 100).toFixed(1) : 0;
+    let html = `<div class="text-xs text-gray-400 mb-2">扫描时间: ${data.generated_at || '--'}${cached}</div>`;
+    html += '<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">';
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">总项目</div><div class="text-lg font-bold">${total}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">已索引</div><div class="text-lg font-bold status-ok">${indexed}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">未索引</div><div class="text-lg font-bold status-warn">${total - indexed}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">覆盖率</div><div class="text-lg font-bold">${pct}%</div></div>`;
+    html += '</div>';
+    // 索引进度条
+    html += `<div class="bg-gray-700 h-2 rounded overflow-hidden mb-3"><div class="bg-blue-600 h-full" style="width: ${pct}%"></div></div>`;
+    // 详细表格
+    if (results.length === 0) {
+      html += '<div class="text-xs text-gray-500">无项目数据</div>';
+    } else {
+      html += '<table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">项目路径</th><th>状态</th><th>最后索引</th><th>版本</th><th>错误</th></tr></thead><tbody>';
+      // 已索引的排前面
+      const sorted = results.slice().sort((a, b) => {
+        if (a.initialized && !b.initialized) return -1;
+        if (!a.initialized && b.initialized) return 1;
+        return (b.lastIndexed || '').localeCompare(a.lastIndexed || '');
+      });
+      for (const r of sorted) {
+        const status = r.initialized
+          ? '<span class="status-ok">✓ 已索引</span>'
+          : (r.error === 'timeout'
+            ? '<span class="status-warn">⏰ 超时</span>'
+            : (r.error ? '<span class="status-error">✗ 出错</span>' : '<span class="text-gray-500">✗ 未索引</span>'));
+        const lastIdx = r.lastIndexed ? new Date(r.lastIndexed).toLocaleString('zh-CN') : '--';
+        const errCell = r.error ? `<span class="text-red-400">${r.error}</span>` : '--';
+        const pathShort = (r.path || '').length > 60 ? '...' + (r.path || '').slice(-58) : (r.path || '--');
+        html += `<tr class="border-b border-gray-700 card-hover" title="${r.path || ''}">
+          <td class="py-1 font-medium">${pathShort}</td>
+          <td>${status}</td>
+          <td class="text-gray-400">${lastIdx}</td>
+          <td>${r.version || '--'}</td>
+          <td>${errCell}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="text-red-400">异常: ${e.message}</div>`;
+  }
+}
+
+// ─── 服务运行 ─────────────────────────────────────
+async function loadServices() {
+  const data = await fetchJSON('/api/services');
+  const el = document.getElementById('services-content');
+  if (data._error) { el.innerHTML = '<div class="text-red-400">加载失败: ' + data._error + '</div>'; return; }
+  if (data.error_msg) { el.innerHTML = '<div class="text-red-400">' + data.error_msg + '</div>'; return; }
+
+  // 统计保留建议(从核心+非核心服务里数)
+  let keepCount = 0, reviewCount = 0, retireCount = 0;
+  const allSvcs = [...(data.core_services || []), ...(data.non_core_services || [])];
+  for (const s of allSvcs) {
+    if (s.retention === 'keep') keepCount++;
+    else if (s.retention === 'retire') retireCount++;
+    else reviewCount++;
+  }
+
+  let html = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">总服务</div><div class="text-xl font-bold">${data.total}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">正常</div><div class="text-xl font-bold status-ok">${data.ok}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">警告</div><div class="text-xl font-bold status-warn">${data.warn}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">错误</div><div class="text-xl font-bold status-error">${data.error}</div></div>
+    </div>
+    <div class="bg-gray-800 p-3 rounded mb-4 text-sm">
+      <div class="text-xs text-gray-400 mb-2">📋 服务元信息(从OBS同步,含中文名/用途/位置/保留建议)</div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">元信息覆盖</div><div class="font-bold">${data.metadata_count || 0}/${data.total}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">核心服务</div><div class="font-bold status-ok">${(data.core_services || []).length}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">非核心服务</div><div class="font-bold">${(data.non_core_services || []).length}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">保留(keep)</div><div class="font-bold status-ok">${keepCount}</div></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs mt-2">
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">待审(review)</div><div class="font-bold status-warn">${reviewCount}</div></div>
+        <div class="bg-gray-700 p-2 rounded text-center"><div class="text-gray-400">下线候选(retire)</div><div class="font-bold status-error">${retireCount}</div></div>
+      </div>
+    </div>
+    <div class="bg-gray-800 p-3 rounded mb-4 text-sm">
+      <div class="flex justify-between items-center mb-2">
+        <div class="text-xs text-gray-400">服务清单(点击行展开详情卡片)</div>
+        <div class="flex gap-1 text-xs" id="svc-filter">
+          <button data-filter="all" class="bg-blue-600 px-2 py-1 rounded" onclick="filterSvc('all')">全部 ${data.total}</button>
+          <button data-filter="core" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterSvc('core')">核心 ${(data.core_services || []).length}</button>
+          <button data-filter="non_core" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterSvc('non_core')">非核心 ${(data.non_core_services || []).length}</button>
+          <button data-filter="keep" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterSvc('keep')">保留 ${keepCount}</button>
+          <button data-filter="review" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600" onclick="filterSvc('review')">待审 ${reviewCount}</button>
+          <button data-filter="retire" class="bg-gray-700 px-2 py-1 rounded hover:bg-red-900" onclick="filterSvc('retire')">下线 ${retireCount}</button>
+        </div>
+      </div>
+      <table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">中文名</th><th>原名称</th><th>节点</th><th>层级</th><th>保留</th><th>状态</th><th>错误</th></tr></thead><tbody id="svc-tbody">
+  `;
+
+  // 合并核心+非核心,统一渲染
+  for (let i = 0; i < allSvcs.length; i++) {
+    const s = allSvcs[i];
+    const tierCls = s.tier === 'core' ? 'badge-core' : 'badge-non-core';
+    const retCls = s.retention === 'keep' ? 'status-ok' : (s.retention === 'retire' ? 'status-error' : 'status-warn');
+    const nameCn = s.name_cn || '<span class="text-gray-600">未命名</span>';
+    html += `<tr class="border-b border-gray-700 card-hover cursor-pointer" data-idx="${i}" data-tier="${s.tier || 'non_core'}" data-retention="${s.retention || 'review'}" onclick="toggleSvcDetail(${i})">
+      <td class="py-1 font-medium">${nameCn}</td>
+      <td class="text-gray-400">${s.name || '--'}</td>
+      <td>${s.node || '--'}</td>
+      <td><span class="${tierCls} text-xs px-2 py-0.5 rounded">${s.tier === 'core' ? '核心' : '非核心'}</span></td>
+      <td class="${retCls}">${s.retention || '?'}</td>
+      <td>${statusBadge(s.status)}</td>
+      <td class="${s.error_count > 0 ? 'status-warn' : ''}">${s.error_count || 0}</td>
+    </tr>
+    <tr id="svc-detail-${i}" class="hidden">
+      <td colspan="7" class="bg-gray-900 p-3">
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div><span class="text-gray-400">中文名:</span> <span class="font-medium">${s.name_cn || '未命名'}</span></div>
+          <div><span class="text-gray-400">原名称:</span> <span class="text-gray-300">${s.name || '--'}</span></div>
+          <div class="col-span-2"><span class="text-gray-400">用途:</span> <span class="text-gray-300">${s.purpose || '未填写'}</span></div>
+          <div class="col-span-2"><span class="text-gray-400">位置:</span> <span class="text-gray-300">${s.location_desc || '未填写'}</span></div>
+          <div><span class="text-gray-400">层级:</span> ${s.tier === 'core' ? '核心' : '非核心'}</div>
+          <div><span class="text-gray-400">保留建议:</span> <span class="${retCls}">${s.retention || '?'}</span></div>
+          <div class="col-span-2"><span class="text-gray-400">层级理由:</span> <span class="text-gray-300">${s.tier_reason || '未填写'}</span></div>
+          <div class="col-span-2"><span class="text-gray-400">保留理由:</span> <span class="text-gray-300">${s.retention_reason || '未填写'}</span></div>
+          <div><span class="text-gray-400">节点:</span> ${s.node || '--'}</div>
+          <div><span class="text-gray-400">类型:</span> ${s.type || '--'}</div>
+          <div class="col-span-2"><span class="text-gray-400">监控目标:</span> <span class="text-gray-300">${s.target || '--'}</span></div>
+          <div><span class="text-gray-400">状态:</span> ${statusBadge(s.status)}</div>
+          <div><span class="text-gray-400">错误次数:</span> ${s.error_count || 0}</div>
+          <div class="col-span-2"><span class="text-gray-400">最近错误:</span> <span class="text-red-400">${s.last_error || '无'}</span></div>
+        </div>
+      </td>
+    </tr>`;
+  }
+  html += '</tbody></table></div>';
+  el.innerHTML = html;
+}
+
+// ─── Coding Agent ─────────────────────────────────
+async function loadAgents() {
+  const data = await fetchJSON('/api/agents');
+  const el = document.getElementById('agents-content');
+  if (data._error) { el.innerHTML = '<div class="text-red-400">加载失败: ' + data._error + '</div>'; return; }
+
+  let html = `
+    <div class="grid grid-cols-3 gap-3 mb-4 text-sm">
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">总 Agent</div><div class="text-xl font-bold">${data.total}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">正常</div><div class="text-xl font-bold status-ok">${data.ok}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">过时(>60分钟)</div><div class="text-xl font-bold status-warn">${data.stale}</div></div>
+    </div>
+    ${data.latest_run ? `<div class="bg-gray-800 p-3 rounded mb-4 text-sm">最新测试时间: <span class="font-medium">${data.latest_run}</span></div>` : ''}
+    <div class="bg-gray-800 p-3 rounded mb-4 text-sm">
+      <div class="text-xs text-gray-400 mb-2">Agent 功能测试明细</div>
+      <table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">Agent</th><th>关键</th><th>测试目标</th><th>状态</th><th>最近测试</th><th>距上次(分钟)</th></tr></thead><tbody>
+  `;
+  for (const a of data.agents) {
+    html += `<tr class="border-b border-gray-700 card-hover">
+      <td class="py-1 font-medium">${a.name}</td>
+      <td>${a.critical ? '<span class="badge-core text-xs px-2 py-0.5 rounded">关键</span>' : '<span class="badge-non-core text-xs px-2 py-0.5 rounded">非关键</span>'}</td>
+      <td class="text-gray-400">${a.target}</td>
+      <td>${statusBadge(a.status)}</td>
+      <td class="text-gray-400">${a.last_test_str || '--'}</td>
+      <td class="${a.age_minutes && a.age_minutes > 60 ? 'status-warn' : ''}">${a.age_minutes || '--'}</td>
+    </tr>`;
+  }
+  html += '</tbody></table></div>';
+
+  if (data.log_tail) {
+    html += `<div class="bg-gray-800 p-3 rounded mb-4 text-sm"><div class="text-xs text-gray-400 mb-2">最近日志(尾部 20 行)</div><pre class="text-xs text-gray-300 bg-gray-900 p-2 rounded max-h-64 overflow-auto">${data.log_tail}</pre></div>`;
+  }
+  // Hermes 深度分析(故障模式 + 智能路由统计)
+  html += `<div id="hermes-deep" class="bg-gray-800 p-3 rounded mt-4 text-sm">
+    <div class="text-xs text-gray-400 mb-2">Hermes 深度分析 <span class="text-gray-500">(故障模式 + 智能路由统计,异步加载)</span></div>
+    <div id="hermes-deep-content"><div class="loading"></div> 加载中...</div>
+  </div>`;
+  el.innerHTML = html;
+  loadHermesDeep();
+}
+
+async function loadHermesDeep() {
+  const el = document.getElementById('hermes-deep-content');
+  if (!el) return;
+  try {
+    const data = await fetchJSON('/api/hermes/deep');
+    if (data._error || data.error) {
+      el.innerHTML = `<div class="text-red-400">加载失败: ${data._error || data.error}</div>`;
+      return;
+    }
+    const failures = data.failures || {};
+    const routing = data.routing || {};
+    const cached = data.cached ? ' · <span class="text-gray-500">缓存</span>' : '';
+    let html = `<div class="text-xs text-gray-400 mb-3">分析时间: ${data.analyzed_at || '--'}${cached}</div>`;
+    // 故障模式 Top5
+    const topFailures = failures.top_failures || [];
+    const recentErrors = failures.recent_errors || [];
+    html += '<div class="bg-gray-900 p-2 rounded mb-4">';
+    html += '<div class="text-xs text-gray-400 mb-2">🔴 故障模式 Top5 (基于 cron 日志 RuntimeError/HTTP XXX 统计)</div>';
+    if (topFailures.length === 0) {
+      html += '<div class="text-xs text-gray-500">无故障记录</div>';
+    } else {
+      html += '<table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">次数</th><th>故障模式</th><th>示例任务</th></tr></thead><tbody>';
+      for (const f of topFailures) {
+        const pattern = (f.pattern || '').substring(0, 80);
+        const jobs = (f.sample_jobs || []).join(', ').substring(0, 60);
+        const countCls = f.count >= 50 ? 'status-error' : (f.count >= 10 ? 'status-warn' : '');
+        html += `<tr class="border-b border-gray-700 card-hover">
+          <td class="py-1 font-bold ${countCls}">${f.count}</td>
+          <td class="text-gray-300">${pattern}</td>
+          <td class="text-gray-500">${jobs || '--'}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+    // 最近错误日志(最多10条)
+    if (recentErrors.length > 0) {
+      html += '<div class="bg-gray-900 p-2 rounded mb-4">';
+      html += `<div class="text-xs text-gray-400 mb-2">📄 最近错误日志 (${recentErrors.length} 条,取前 10)</div>`;
+      const slice10 = recentErrors.slice(0, 10);
+      html += '<pre class="text-xs text-gray-300 bg-gray-900 p-2 rounded max-h-64 overflow-auto">' + slice10.join('\n').substring(0, 3000) + '</pre>';
+      html += '</div>';
+    }
+    // 智能路由统计
+    const topRoutes = routing.top_routes || [];
+    const byReason = routing.by_reason || [];
+    const totalRoutes = routing.total_routes || 0;
+    html += '<div class="bg-gray-900 p-2 rounded">';
+    html += `<div class="text-xs text-gray-400 mb-2">🛣️ 智能路由统计 (共 ${totalRoutes} 次路由)</div>`;
+    if (topRoutes.length > 0) {
+      html += '<div class="text-xs text-gray-500 mb-1">Top 路由路径 (源模型 → 目标模型)</div>';
+      html += '<table class="w-full text-xs mb-3"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">次数</th><th>源</th><th>→</th><th>目标</th></tr></thead><tbody>';
+      for (const r of topRoutes) {
+        const pct = totalRoutes ? (r.count / totalRoutes * 100).toFixed(1) : 0;
+        html += `<tr class="border-b border-gray-700 card-hover">
+          <td class="py-1 font-bold">${r.count} <span class="text-gray-500">(${pct}%)</span></td>
+          <td>${r.from || '--'}</td>
+          <td class="text-gray-500">→</td>
+          <td>${r.to || '--'}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    if (byReason.length > 0) {
+      html += '<div class="text-xs text-gray-500 mb-1">按原因分类</div>';
+      html += '<table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">次数</th><th>原因</th></tr></thead><tbody>';
+      for (const r of byReason) {
+        const reason = (r.reason || '').substring(0, 80);
+        html += `<tr class="border-b border-gray-700 card-hover">
+          <td class="py-1 font-bold">${r.count}</td>
+          <td class="text-gray-400">${reason}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="text-red-400">异常: ${e.message}</div>`;
+  }
+}
+
+// ─── 经验胶囊 ─────────────────────────────────────
+async function loadMemory() {
+  const data = await fetchJSON('/api/memory');
+  const el = document.getElementById('memory-content');
+  if (data._error) { el.innerHTML = '<div class="text-red-400">加载失败: ' + data._error + '</div>'; return; }
+  if (!data.available) {
+    el.innerHTML = '<div class="text-red-400">' + (data.error_msg || '记忆库不可访问') + '</div>';
+    return;
+  }
+  const scan = data.scan;
+  let html = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">数据来源</div><div class="text-sm font-bold mt-1">${data.source === 'local' ? '本地直读' : 'SSH 103'}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">总文件数</div><div class="text-xl font-bold">${scan.total_files}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">INDEX 行数</div><div class="text-xl font-bold ${scan.index_over_limit ? 'status-error' : 'status-ok'}">${scan.index_lines || '--'}${scan.index_over_limit ? ' ⚠超限' : ''}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">最新衰减报告</div><div class="text-sm font-medium mt-1">${scan.latest_decay_report || '无'}</div></div>
+    </div>
+  `;
+
+  // 按 AI 分组统计
+  if (scan.by_prefix && Object.keys(scan.by_prefix).length > 0) {
+    const prefixNames = {
+      hm: 'Hermes (HM)',
+      cc: 'Claude Code (鲁班)',
+      cx: 'Codex (墨工)',
+      tr: 'TRaE (泰拉)',
+      shared: '共享铁律',
+      index: 'INDEX.md',
+      memory: 'MEMORY.md',
+      user: 'USER.md',
+      other: '其他',
+    };
+    html += '<div class="bg-gray-800 p-3 rounded mb-4 text-sm"><div class="text-xs text-gray-400 mb-2">按 AI 分组</div><div class="grid grid-cols-2 md:grid-cols-4 gap-2">';
+    for (const [prefix, count] of Object.entries(scan.by_prefix).sort((a,b) => b[1] - a[1])) {
+      const name = prefixNames[prefix] || prefix;
+      html += `<div class="bg-gray-700 p-2 rounded text-xs"><div class="text-gray-400">${name}</div><div class="text-lg font-bold">${count}</div></div>`;
+    }
+    html += '</div></div>';
+  }
+
+  // 胶囊列表
+  if (scan.files && scan.files.length > 0) {
+    html += '<div class="bg-gray-800 p-3 rounded text-sm"><div class="text-xs text-gray-400 mb-2">经验胶囊清单 (按修改时间排序)</div>';
+    html += '<table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">文件名</th><th>归属 AI</th><th>大小</th><th>超 800B</th><th>修改时间</th></tr></thead><tbody>';
+    const sorted = scan.files.slice().sort((a,b) => (b.mtime || '').localeCompare(a.mtime || ''));
+    for (const f of sorted) {
+      html += `<tr class="border-b border-gray-700 card-hover">
+        <td class="py-1 font-medium">${f.name}</td>
+        <td>${f.agent_name}</td>
+        <td class="${f.over_limit ? 'status-warn' : ''}">${fmtBytes(f.size)}</td>
+        <td>${f.over_limit ? '<span class="status-warn">⚠ 超</span>' : '<span class="status-ok">✓</span>'}</td>
+        <td class="text-gray-400">${f.mtime}</td>
+      </tr>`;
+    }
+    html += '</tbody></table></div>';
+  }
+
+  // 衰减报告预览
+  if (scan.decay_report_preview) {
+    html += `<div class="bg-gray-800 p-3 rounded mt-4 text-sm"><div class="text-xs text-gray-400 mb-2">最新衰减巡检报告预览</div><pre class="text-xs text-gray-300 bg-gray-900 p-2 rounded max-h-96 overflow-auto">${scan.decay_report_preview.substring(0, 4000)}</pre></div>`;
+  }
+  // 校验状态容器(异步加载,先占位)
+  html += `<div id="memory-validate" class="bg-gray-800 p-3 rounded mt-4 text-sm">
+    <div class="text-xs text-gray-400 mb-2">胶囊存录校验状态 <span class="text-gray-500">(异步加载,约30-45秒)</span></div>
+    <div id="memory-validate-content"><div class="loading"></div> 校验中...</div>
+  </div>`;
+  el.innerHTML = html;
+  // 异步加载校验数据(不阻塞页面渲染)
+  loadMemoryValidate();
+}
+
+async function loadMemoryValidate() {
+  const el = document.getElementById('memory-validate-content');
+  if (!el) return;
+  try {
+    const data = await fetchJSON('/api/memory/validate');
+    if (data._error || data.error) {
+      el.innerHTML = `<div class="text-red-400">校验失败: ${data._error || data.error}</div>`;
+      return;
+    }
+    const s = data.summary || {};
+    const total = s.total || 0, pass = s.pass || 0, fail = s.fail || 0, nonCap = s.non_capsule || 0, err = s.error || 0;
+    const validatedAt = data.validated_at || '--';
+    const cached = data.cached ? ' · <span class="text-gray-500">缓存</span>' : '';
+    let html = `<div class="text-xs text-gray-400 mb-2">校验时间: ${validatedAt}${cached}</div>`;
+    html += '<div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">';
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">总文件</div><div class="text-lg font-bold">${total}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">合规胶囊</div><div class="text-lg font-bold status-ok">${pass}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">不合规</div><div class="text-lg font-bold ${fail > 0 ? 'status-error' : 'status-ok'}">${fail}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">非胶囊(规则)</div><div class="text-lg font-bold text-gray-400">${nonCap}</div></div>`;
+    html += `<div class="bg-gray-700 p-2 rounded text-center"><div class="text-xs text-gray-400">异常</div><div class="text-lg font-bold ${err > 0 ? 'status-error' : 'status-ok'}">${err}</div></div>`;
+    html += '</div>';
+    // 不合规胶囊清单(只显示 FAIL/ERROR,以及有 WARN 的胶囊)
+    const files = data.files || [];
+    const problemFiles = files.filter(f => f.status === 'FAIL' || f.status === 'ERROR' || f.status === 'TIMEOUT' || (f.status === 'PASS' && f.warnings && f.warnings.length > 0));
+    if (problemFiles.length === 0 && fail === 0 && err === 0) {
+      html += '<div class="text-xs status-ok">✓ 所有胶囊格式合规,无 FAIL</div>';
+    } else {
+      html += `<div class="text-xs text-gray-400 mb-2">需要关注的胶囊 (${problemFiles.length})</div>`;
+      html += '<table class="w-full text-xs"><thead><tr class="text-left text-gray-400 border-b border-gray-700"><th class="py-1">文件</th><th>状态</th><th>问题</th></tr></thead><tbody>';
+      for (const f of problemFiles) {
+        const statusColor = f.status === 'FAIL' ? 'status-error' : (f.status === 'PASS' ? 'status-warn' : 'status-error');
+        const issues = [...(f.errors || []), ...(f.warnings || [])].join('; ');
+        html += `<tr class="border-b border-gray-700">
+          <td class="py-1 font-medium">${f.name}</td>
+          <td class="${statusColor}">${f.status}</td>
+          <td class="text-gray-400">${issues.substring(0, 100)}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="text-red-400">校验异常: ${e.message}</div>`;
+  }
+}
+
+// ─── 鲁班维修历史/告警 ──────────────────────────────
+async function loadRepairs() {
+  const el = document.getElementById('repair-content');
+  // 并发拉数据: 统计 + 历史20条 + 告警20条
+  const [statsRes, histRes, alertsRes] = await Promise.all([
+    fetchJSON('/api/repair/stats'),
+    fetchJSON('/api/repair/history?limit=20'),
+    fetchJSON('/api/alerts')
+  ]);
+
+  let html = '';
+
+  // 1. 统计卡片
+  const stats = statsRes._error ? {} : statsRes;
+  const hist = histRes._error ? {} : histRes;
+  const alerts = alertsRes._error ? {} : alertsRes;
+  const lubanOK = alerts.luban_available !== false;
+  html += `
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4 text-sm">
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">鲁班状态</div><div class="text-xl font-bold ${lubanOK ? 'status-ok' : 'status-error'}">${lubanOK ? '✓ 在线' : '✗ 离线'}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">总维修次数</div><div class="text-xl font-bold">${stats.total || 0}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">成功</div><div class="text-xl font-bold status-ok">${stats.success_count || 0}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">失败</div><div class="text-xl font-bold status-error">${stats.failed_count || 0}</div></div>
+      <div class="bg-gray-800 p-3 rounded"><div class="text-xs text-gray-400">今日</div><div class="text-xl font-bold status-warn">${stats.today_count || 0}</div></div>
+    </div>
+  `;
+
+  // 2. 维修中状态(若某服务正在维修则显示)
+  const inProgress = alerts.repair_in_progress || {};
+  const inProgressServices = Object.keys(inProgress).filter(s => inProgress[s]);
+  if (inProgressServices.length > 0) {
+    html += `
+      <div class="bg-blue-900/30 border border-blue-700 p-3 rounded-lg mb-4">
+        <div class="text-sm text-blue-300 font-bold mb-1">🔄 正在维修中 (${inProgressServices.length})</div>
+        <div class="text-xs text-blue-200">${inProgressServices.map(s => `🔧 ${s}`).join(' · ')}</div>
+      </div>
+    `;
+  }
+
+  // 3. 失败计数(若某服务连续失败接近3次则警告)
+  const failures = alerts.repair_failures || {};
+  const failEntries = Object.entries(failures).filter(([s, c]) => c > 0);
+  if (failEntries.length > 0) {
+    html += `
+      <div class="bg-yellow-900/30 border border-yellow-700 p-3 rounded-lg mb-4">
+        <div class="text-sm text-yellow-300 font-bold mb-1">⚠️ 失败计数 (阈值3次升级Telegram)</div>
+        <ul class="text-xs text-yellow-200 list-disc list-inside">
+          ${failEntries.map(([s, c]) => `<li>${s}: ${c} 次 ${c >= 3 ? '<span class="text-red-400 font-bold">已升级Telegram!</span>' : ''}</li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
+  // 4. 告警列表(最近10条)
+  const alertList = (alerts.alerts || []).slice(0, 10);
+  if (alertList.length > 0) {
+    html += `
+      <div class="bg-gray-800 p-3 rounded mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-xs text-gray-400">📢 告警记录 (最近${alertList.length}条 / 共${alerts.total || 0}条 / 升级${alerts.escalated || 0}条)</div>
+          <button onclick="clearAlerts()" class="text-xs bg-red-700 hover:bg-red-600 px-2 py-1 rounded">清空告警</button>
+        </div>
+        <ul class="text-xs space-y-1">
+          ${alertList.map(a => {
+            const sevColor = {info: 'text-blue-300', warn: 'text-yellow-300', error: 'text-orange-300', critical: 'text-red-400 font-bold'}[a.severity] || 'text-gray-300';
+            const sevIcon = {info: 'ℹ️', warn: '⚠️', error: '🟠', critical: '🚨'}[a.severity] || '❓';
+            return `<li class="${sevColor}">[${a.timestamp}] ${sevIcon} <b>${a.service}</b>: ${a.message}</li>`;
+          }).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
+  // 5. 手动触发维修表单
+  html += `
+    <div class="bg-gray-800 p-3 rounded mb-4">
+      <div class="text-xs text-gray-400 mb-2">🛠️ 手动触发鲁班维修</div>
+      <div class="flex gap-2 flex-wrap">
+        <input id="repair-service-input" type="text" placeholder="服务名(如: Hermes Gateway)" class="bg-gray-700 px-2 py-1 rounded text-sm flex-1 min-w-[200px]">
+        <input id="repair-error-input" type="text" placeholder="错误描述(可选)" class="bg-gray-700 px-2 py-1 rounded text-sm flex-1 min-w-[200px]">
+        <button onclick="triggerManualRepair()" class="bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded text-sm">触发维修</button>
+      </div>
+      <div class="text-xs text-gray-500 mt-1">提示: 鲁班会自动诊断+修复+验证,5分钟内同一服务不重复触发</div>
+    </div>
+  `;
+
+  // 6. 维修历史表格
+  const repairs = hist.repairs || [];
+  if (repairs.length === 0) {
+    html += `<div class="bg-gray-800 p-4 rounded text-center text-gray-400">暂无维修历史<br><span class="text-xs">服务异常时鲁班会自动维修,记录会出现在这里</span></div>`;
+  } else {
+    html += `
+      <div class="bg-gray-800 p-3 rounded">
+        <div class="text-xs text-gray-400 mb-2">📜 维修历史 (返回${hist.returned || 0}条 / 共${hist.total || 0}条)</div>
+        <table class="w-full text-xs">
+          <thead class="text-gray-400 border-b border-gray-700">
+            <tr>
+              <th class="text-left p-2">开始时间</th>
+              <th class="text-left p-2">服务</th>
+              <th class="text-left p-2">状态</th>
+              <th class="text-left p-2">耗时</th>
+              <th class="text-left p-2">根因</th>
+              <th class="text-left p-2">操作</th>
+            </tr>
+          </thead>
+          <tbody id="repair-tbody">
+            ${repairs.map((r, i) => {
+              const stColor = {success: 'status-ok', partial: 'status-warn', failed: 'status-error', timeout: 'status-error', error: 'status-error', unknown: 'status-unknown'}[r.status] || 'status-unknown';
+              const stText = {success: '✓成功', partial: '⚠部分', failed: '✗失败', timeout: '⏰超时', error: '✗错误', unknown: '?未知'}[r.status] || r.status;
+              return `
+                <tr class="border-b border-gray-700 card-hover cursor-pointer" onclick="toggleRepairDetail(${i})">
+                  <td class="p-2">${r.started_at || '--'}</td>
+                  <td class="p-2">${r.service || '--'}</td>
+                  <td class="p-2 ${stColor} font-bold">${stText}</td>
+                  <td class="p-2">${r.duration_sec || 0}s</td>
+                  <td class="p-2 truncate max-w-xs">${(r.root_cause || '--').substring(0, 80)}</td>
+                  <td class="p-2 text-blue-400">展开</td>
+                </tr>
+                <tr id="repair-detail-${i}" class="hidden">
+                  <td colspan="6" class="p-3 bg-gray-900">
+                    <div class="text-xs space-y-1">
+                      <div><b>开始:</b> ${r.started_at} | <b>结束:</b> ${r.finished_at} | <b>耗时:</b> ${r.duration_sec}s</div>
+                      <div><b>状态:</b> ${r.status} ${r.timed_out ? '(超时)' : ''}</div>
+                      <div><b>根因:</b> ${r.root_cause || '无'}</div>
+                      <div><b>操作:</b> ${r.actions || '无'}</div>
+                      <div><b>当前状态:</b> ${r.current_state || '无'}</div>
+                      <div><b>修改文件:</b> ${(r.files_modified || []).length > 0 ? r.files_modified.join(', ') : '无'}</div>
+                      <div><b>执行命令:</b> ${(r.commands_run || []).length > 0 ? r.commands_run.join(' | ') : '无'}</div>
+                      <div class="mt-2"><a href="/api/repair/detail/${r.id}" target="_blank" class="text-blue-400 hover:underline">查看完整鲁班回复 →</a></div>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  el.innerHTML = html;
+}
+
+function toggleRepairDetail(idx) {
+  const tr = document.getElementById('repair-detail-' + idx);
+  if (tr) tr.classList.toggle('hidden');
+}
+
+async function triggerManualRepair() {
+  const svc = document.getElementById('repair-service-input').value.trim();
+  const err = document.getElementById('repair-error-input').value.trim();
+  if (!svc) { alert('请输入服务名'); return; }
+  if (!confirm(`确认触发鲁班维修?\n服务: ${svc}\n错误: ${err || '(默认)'}\n\n鲁班会自动诊断+修复+验证,约1-3分钟`)) return;
+  const url = `/api/repair/trigger?service=${encodeURIComponent(svc)}&error=${encodeURIComponent(err || '手动触发维修')}`;
+  const r = await fetch(url, {method: 'GET'});
+  const data = await r.json();
+  if (data.trigger_result && data.trigger_result.triggered) {
+    alert(`✓ 维修已启动\n服务: ${svc}\n后台运行中,请稍后刷新查看结果`);
+    loadRepairs();
+  } else {
+    alert(`⚠ 未触发\n原因: ${data.trigger_result?.reason || '未知'}\n\n可能正在冷却中(5分钟)或已有维修在进行`);
+  }
+}
+
+async function clearAlerts() {
+  if (!confirm('确认清空所有告警记录?')) return;
+  const r = await fetch('/api/alerts/clear', {method: 'GET'});
+  const data = await r.json();
+  if (data.status === 'ok') {
+    alert('✓ 告警已清空');
+    loadRepairs();
+  } else {
+    alert('✗ 清空失败: ' + (data.error || ''));
+  }
+}
+
+// ─── 标签页切换 ───────────────────────────────────
+async function loadTab(tab) {
+  currentTab = tab;
+  // 切换按钮样式
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    if (btn.dataset.tab === tab) {
+      btn.classList.remove('tab-inactive');
+      btn.classList.add('tab-active');
+    } else {
+      btn.classList.remove('tab-active');
+      btn.classList.add('tab-inactive');
+    }
+  });
+  // 切换内容
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+  document.getElementById('tab-' + tab).classList.remove('hidden');
+  // 加载数据
+  if (tab === 'projects') await loadProjects();
+  else if (tab === 'services') await loadServices();
+  else if (tab === 'agents') await loadAgents();
+  else if (tab === 'memory') await loadMemory();
+  else if (tab === 'repair') await loadRepairs();
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => loadTab(btn.dataset.tab));
+});
+
+// ─── 初始化 ───────────────────────────────────────
+async function init() {
+  await loadDashboard();
+  await loadTab('projects');
+}
+init();
+// 每 60 秒刷新主面板
+setInterval(loadDashboard, 60000);
+</script>
+</body>
+</html>

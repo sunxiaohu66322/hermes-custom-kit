@@ -1,0 +1,29 @@
+From 1aa4fa2d06d8b8759207b68ec90877c83747f471 Mon Sep 17 00:00:00 2001
+From: Simon Sun <simon@hermes.local>
+Date: Sat, 1 Aug 2026 09:13:35 +0800
+Subject: [PATCH 04/10] =?UTF-8?q?fix:=20increase=20=5Fidle=5Ftimeout=20to?=
+ =?UTF-8?q?=2086400s=20(24h)=20=E2=80=94=20keep=20persistent=20luban/mogon?=
+ =?UTF-8?q?g=20processes=20alive=20longer,=20prevent=20cold=20restarts?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ plugins/model-providers/claude-code/claude_client.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/plugins/model-providers/claude-code/claude_client.py b/plugins/model-providers/claude-code/claude_client.py
+index 84254ce240..68b6946d5e 100644
+--- a/plugins/model-providers/claude-code/claude_client.py
++++ b/plugins/model-providers/claude-code/claude_client.py
+@@ -214,6 +214,7 @@ class ClaudeStreamJsonClient:
+         self._active_process: Optional[subprocess.Popen] = None
+         self._active_process_lock = threading.Lock()
+         self._persistent_lock = self._active_process_lock  # alias for backward compat
++        self._idle_timeout = 86400.0  # 24h persistent proc idle timeout (was 600s)
+ 
+     def close(self) -> None:
+         """Close one-shot process but KEEP persistent process alive for reuse.
+-- 
+2.34.1
+

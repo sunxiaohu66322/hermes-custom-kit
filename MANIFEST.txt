@@ -1,0 +1,44 @@
+hermes-custom-kit/
+├── install.sh              # 一键安装脚本
+├── README.md               # 使用说明
+├── MANIFEST.txt            # 本清单
+├── patches/                # 9个git format-patch (基于官方v0.19.1)
+│   ├── 0001-luban-mogong-provider-patch.patch
+│   ├── 0002-_to_async_client-fix.patch
+│   ├── 0003-idle_timeout-86400s.patch
+│   ├── 0004-smart-routing-luban-mogong.patch
+│   ├── 0005-claude_client-process-pool.patch
+│   ├── 0006-pool-size-3to8.patch
+│   ├── 0007-agent-channel-notify.patch
+│   ├── 0008-_shared_last_active-fix.patch
+│   └── 0009-_shared_call_count-fix.patch
+├── plugins/                # 16个自定义插件
+│   ├── anti-loop-breaker/  # 反循环锁死
+│   ├── api-gateway-guard/  # API网关守卫
+│   ├── compounding-log/    # 复利日志
+│   ├── course-correct/     # 纠偏系统
+│   ├── course-correct-windows/
+│   ├── dispatch-guard/     # 派发守卫
+│   ├── error-deep-memory/  # 错误加深记忆
+│   ├── memos-local-plugin/ # MemOS本地插件
+│   ├── memtensor/          # 记忆张量引擎
+│   ├── memory-panorama/
+│   ├── phoenix-v7/         # 不死鸟精简版(自愈+长任务+幻觉核验)
+│   ├── search-router/      # 搜索路由
+│   ├── skill-distillation/ # 技能蒸馏
+│   ├── skill-usage-notifier/
+│   ├── tokenjuice-compress/
+│   └── voice-correction/   # 语音纠错
+├── config/
+│   ├── config.yaml.reference  # 配置参考(不覆盖)
+│   ├── SOUL.md                # 主人格文件
+│   └── env.template           # 环境变量模板(已脱敏)
+├── scripts/                # 工具脚本
+├── memories/               # 记忆胶囊
+└── wsl-adapters/           # WSL桥接脚本
+    ├── dongfeng1-adapter-proxy-v3.js
+    ├── ccswitch-adapter-proxy.js
+    ├── ccswitch-proxy-bridge.sh
+    ├── launch-claude-agents.sh
+    ├── launch-codex-agents.sh
+    └── dongfeng-config.json

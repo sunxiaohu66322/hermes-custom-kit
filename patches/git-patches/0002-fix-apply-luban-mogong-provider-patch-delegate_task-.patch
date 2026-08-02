@@ -1,0 +1,4600 @@
+From 4260d3bc85e2c4d4cddcdc0600a6f9e1915e4e6e Mon Sep 17 00:00:00 2001
+From: Simon Sun <simon@hermes.local>
+Date: Sat, 1 Aug 2026 00:11:22 +0800
+Subject: [PATCH 02/10] =?UTF-8?q?fix:=20apply=20luban+mogong=20provider=20?=
+ =?UTF-8?q?patch=20=E2=80=94=20delegate=5Ftask=20was=20failing=20with=20Un?=
+ =?UTF-8?q?known=20provider=20'luban'?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Patch was written 2026-07-30 by Claude Code but never git-applied.
+This adds:
+- PROVIDER_REGISTRY entries for luban + mogong (external_process)
+- resolve_runtime_provider() branches for luban + mogong
+- auxiliary_client.py early-return for luban+mogong client construction
+- agent_runtime_helpers.py build_agent_client luban+mogong branches
+- agent_init.py command/args injection + Responses API exclusion
+- delegate_tool.py preserve luban/mogong provider on override
+
+Verified: resolve_runtime_provider('luban') now returns
+  command=/home/simon/.npm-global/bin/claude
+  args=['--print','--input-format','stream-json','--output-format','stream-json','--verbose']
+---
+ ...46\227\245\345\277\227_20260731_192133.md" |  34 +
+ agent/agent_init.py                           |  10 +-
+ agent/agent_runtime_helpers.py                |  27 +
+ agent/auxiliary_client.py                     |  89 ++
+ agent/codex_runtime.py.bak-20260720-wsl-codex | 947 ++++++++++++++++++
+ hermes_cli/auth.py                            |  22 +
+ hermes_cli/runtime_provider.py                |  91 ++
+ .../model-providers/claude-code/__init__.py   |  44 +
+ .../claude-code/claude_client.py              | 488 +++++++++
+ .../claude_client.py.bak-daemon-20260731      | 429 ++++++++
+ ...ude_client.py.bak-persistent-lock-20260731 | 428 ++++++++
+ ...aude_client.py.bak-pre-persistent-20260731 | 386 +++++++
+ .../model-providers/claude-code/plugin.yaml   |   5 +
+ .../claude-code/test_claude_client.py         | 129 +++
+ plugins/model-providers/mogong/__init__.py    |  37 +
+ .../model-providers/mogong/codex_client.py    | 396 ++++++++
+ .../codex_client.py.bak-daemon-20260731       | 352 +++++++
+ ...odex_client.py.bak-pre-persistent-20260731 | 326 ++++++
+ plugins/model-providers/mogong/plugin.yaml    |   5 +
+ .../mogong/test_codex_client.py               | 113 +++
+ tools/delegate_tool.py                        |  14 +-
+ 21 files changed, 4368 insertions(+), 4 deletions(-)
+ create mode 100644 "F:\\Users\\Administrator\\Desktop\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227_20260731_192133.md"
+ create mode 100644 agent/codex_runtime.py.bak-20260720-wsl-codex
+ create mode 100644 plugins/model-providers/claude-code/__init__.py
+ create mode 100644 plugins/model-providers/claude-code/claude_client.py
+ create mode 100644 plugins/model-providers/claude-code/claude_client.py.bak-daemon-20260731
+ create mode 100644 plugins/model-providers/claude-code/claude_client.py.bak-persistent-lock-20260731
+ create mode 100644 plugins/model-providers/claude-code/claude_client.py.bak-pre-persistent-20260731
+ create mode 100644 plugins/model-providers/claude-code/plugin.yaml
+ create mode 100644 plugins/model-providers/claude-code/test_claude_client.py
+ create mode 100644 plugins/model-providers/mogong/__init__.py
+ create mode 100644 plugins/model-providers/mogong/codex_client.py
+ create mode 100644 plugins/model-providers/mogong/codex_client.py.bak-daemon-20260731
+ create mode 100644 plugins/model-providers/mogong/codex_client.py.bak-pre-persistent-20260731
+ create mode 100644 plugins/model-providers/mogong/plugin.yaml
+ create mode 100644 plugins/model-providers/mogong/test_codex_client.py
+
+diff --git "a/F:\\Users\\Administrator\\Desktop\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227_20260731_192133.md" "b/F:\\Users\\Administrator\\Desktop\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227_20260731_192133.md"
+new file mode 100644
+index 0000000000..da17dc5c0a
+--- /dev/null
++++ "b/F:\\Users\\Administrator\\Desktop\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227\\\345\257\271\350\257\235\344\273\273\345\212\241\346\227\245\345\277\227_20260731_192133.md"
+@@ -0,0 +1,34 @@
++
++## 第四轮：Agent常驻保活（20:10）
++
++### 主人指令
++调用鲁班/墨工完事后不需要马上关掉，冷启动时间太长。放在那边，后续调用直接发命令。物理层Agent不需要关闭。
++
++### 根因分析
++1. **dispatch_to_luban.py**：每次调用创建新 ClaudeStreamJsonClient → 新 claude 进程 → 用完 close() 杀掉 → 下次又冷启动(30-40s)
++2. **Hermes delegate_task**：每次创建新 AIAgent → 新 ClaudeStreamJsonClient 实例 → delegate 完成后 child.close() → 进程被杀 → 下次又冷启动
++3. **Codex 同理**：每次 codex exec 新进程 → 48秒冷启动
++
++### 修复
++**鲁班(Claude Code) — claude_client.py：**
++1. close() 不杀 _persistent_proc，不设 is_closed=True
++2. 加模块级 _shared_persistent_proc + _shared_persistent_lock + _shared_last_active + _shared_call_count
++3. _ensure_persistent_process 用全局共享进程（所有实例复用同一 claude 进程）
++4. 加 get_shared_client() 单例函数
++5. dispatch_to_luban.py 改用 get_shared_client()，不再每次 close
++
++**墨工(Codex) — codex_client.py：**
++1. 同样的模式：close() 不杀持久进程
++2. 模块级共享进程 + 单例 get_shared_client()
++3. _ensure_persistent_process 用全局共享进程
++
++### 效果
++- 第1次调用：30-48s（冷启动，无法避免）
++- 后续调用：5-7s（热启动，复用持久进程）
++- close() 被调用后进程不死，等下次 _ensure_persistent_process 直接复用
++- 空闲 600s 后自动回收（_idle_timeout）
++
++### 改动文件
++- claude_client.py（鲁班）：close + 单例 + 全局共享进程
++- codex_client.py（墨工）：同上
++- dispatch_to_luban.py：改用 get_shared_client() 单例
+diff --git a/agent/agent_init.py b/agent/agent_init.py
+index 2094dd2b4f..92b3b73b78 100644
+--- a/agent/agent_init.py
++++ b/agent/agent_init.py
+@@ -656,7 +656,11 @@ def init_agent(
+         api_mode is None
+         and agent.api_mode == "chat_completions"
+         and agent.provider != "copilot-acp"
++        and agent.provider != "luban"
++        and agent.provider != "mogong"
+         and not str(agent.base_url or "").lower().startswith("acp://copilot")
++        and not str(agent.base_url or "").lower().startswith("acp://claude-code")
++        and not str(agent.base_url or "").lower().startswith("acp://codex")
+         and not str(agent.base_url or "").lower().startswith("acp+tcp://")
+         and not agent._is_azure_openai_url()
+         and (
+@@ -1099,7 +1103,11 @@ def init_agent(
+                 client_kwargs = {"api_key": api_key, "base_url": base_url}
+             if _provider_timeout is not None:
+                 client_kwargs["timeout"] = _provider_timeout
+-            if agent.provider == "copilot-acp":
++            # copilot-acp, luban (Claude Code CLI) AND mogong (Codex CLI) are
++            # external-process transports that carry command/args in
++            # agent.acp_command/args. All routed to their client class in
++            # agent_runtime_helpers (build_agent_client).
++            if agent.provider in ("copilot-acp", "luban", "mogong"):
+                 client_kwargs["command"] = agent.acp_command
+                 client_kwargs["args"] = agent.acp_args
+             effective_base = base_url
+diff --git a/agent/agent_runtime_helpers.py b/agent/agent_runtime_helpers.py
+index 263cf1563a..51f8fa39f5 100644
+--- a/agent/agent_runtime_helpers.py
++++ b/agent/agent_runtime_helpers.py
+@@ -1873,6 +1873,33 @@ def create_openai_client(agent, client_kwargs: dict, *, reason: str, shared: boo
+             agent._client_log_context(),
+         )
+         return client
++    # Luban (Claude Code CLI via stream-json). Same external-process shape
++    # as copilot-acp but a different client speaking Claude's stream-json
++    # protocol. client_kwargs already carries command/args from the
++    # agent_init copilot-acp-style branch (provider in copilot-acp, luban).
++    if agent.provider == "luban" or str(client_kwargs.get("base_url", "")).startswith("acp://claude-code"):
++        from plugins.model_providers.claude_code.claude_client import ClaudeStreamJsonClient
++
++        client = ClaudeStreamJsonClient(**client_kwargs)
++        _ra().logger.info(
++            "Luban (Claude Code CLI) client created (%s, shared=%s) %s",
++            reason,
++            shared,
++            agent._client_log_context(),
++        )
++        return client
++    # Mogong (Codex CLI via exec JSONL). Symmetric to luban.
++    if agent.provider == "mogong" or str(client_kwargs.get("base_url", "")).startswith("acp://codex"):
++        from plugins.model_providers.mogong.codex_client import CodexStreamJsonClient
++
++        client = CodexStreamJsonClient(**client_kwargs)
++        _ra().logger.info(
++            "Mogong (Codex CLI) client created (%s, shared=%s) %s",
++            reason,
++            shared,
++            agent._client_log_context(),
++        )
++        return client
+     if agent.provider == "gemini":
+         from agent.gemini_native_adapter import GeminiNativeClient, is_native_gemini_base_url
+ 
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index da49a69518..2f52a57aa8 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -5256,6 +5256,95 @@ def resolve_provider_client(
+                 else (client, final_model))
+ 
+     if pconfig.auth_type == "external_process":
++        # Luban (Claude Code CLI) uses its own credential resolution — the
++        # shared resolve_external_process_provider_credentials() is hardcoded
++        # to the Copilot CLI. Route luban through resolve_runtime_provider
++        # (luban branch) which returns command/args from env/PATH lookup.
++        # The client is ClaudeStreamJsonClient from the plugin package.
++        if provider == "luban":
++            from hermes_cli.runtime_provider import resolve_runtime_provider
++            try:
++                creds = resolve_runtime_provider(requested=provider, target_model=model)
++            except Exception as exc:
++                logger.warning(
++                    "resolve_provider_client: luban credential resolution failed: %s", exc
++                )
++                return None, None
++            final_model = _normalize_resolved_model(
++                model
++                or (main_runtime.get("model") if main_runtime else None)
++                or _read_main_model(),
++                provider,
++            )
++            if not final_model:
++                logger.warning(
++                    "resolve_provider_client: luban requested but no model "
++                    "was provided or configured"
++                )
++                return None, None
++            command = str(creds.get("command", "")).strip() or None
++            args = list(creds.get("args") or [])
++            if not command:
++                logger.warning(
++                    "resolve_provider_client: luban requested but claude CLI "
++                    "command not resolved"
++                )
++                return None, None
++            from plugins.model_providers.claude_code.claude_client import ClaudeStreamJsonClient
++
++            client = ClaudeStreamJsonClient(
++                api_key="luban",
++                base_url=str(creds.get("base_url", "acp://claude-code")),
++                command=command,
++                args=args,
++            )
++            logger.debug("resolve_provider_client: luban (%s)", final_model)
++            return (_to_async_client(client, final_model, is_vision=is_vision) if async_mode
++                    else (client, final_model))
++
++        # Mogong (Codex CLI) — symmetric to luban. Same external-process
++        # shape but CodexStreamJsonClient speaking codex exec JSONL.
++        if provider == "mogong":
++            from hermes_cli.runtime_provider import resolve_runtime_provider
++            try:
++                creds = resolve_runtime_provider(requested=provider, target_model=model)
++            except Exception as exc:
++                logger.warning(
++                    "resolve_provider_client: mogong credential resolution failed: %s", exc
++                )
++                return None, None
++            final_model = _normalize_resolved_model(
++                model
++                or (main_runtime.get("model") if main_runtime else None)
++                or _read_main_model(),
++                provider,
++            )
++            if not final_model:
++                logger.warning(
++                    "resolve_provider_client: mogong requested but no model "
++                    "was provided or configured"
++                )
++                return None, None
++            command = str(creds.get("command", "")).strip() or None
++            args = list(creds.get("args") or [])
++            if not command:
++                logger.warning(
++                    "resolve_provider_client: mogong requested but codex CLI "
++                    "command not resolved"
++                )
++                return None, None
++            from plugins.model_providers.mogong.codex_client import CodexStreamJsonClient
++
++            client = CodexStreamJsonClient(
++                api_key="mogong",
++                base_url=str(creds.get("base_url", "acp://codex")),
++                command=command,
++                args=args,
++            )
++            logger.debug("resolve_provider_client: mogong (%s)", final_model)
++            return (_to_async_client(client, final_model, is_vision=is_vision) if async_mode
++                    else (client, final_model))
++
+         creds = resolve_external_process_provider_credentials(provider)
+         final_model = _normalize_resolved_model(
+             model
+diff --git a/agent/codex_runtime.py.bak-20260720-wsl-codex b/agent/codex_runtime.py.bak-20260720-wsl-codex
+new file mode 100644
+index 0000000000..664e4fbe9b
+--- /dev/null
++++ b/agent/codex_runtime.py.bak-20260720-wsl-codex
+@@ -0,0 +1,947 @@
++"""Codex API runtime — App Server and Responses-API streaming paths.
++
++Extracted from :class:`AIAgent` to keep the agent loop file focused.
++Each function takes the parent ``AIAgent`` as its first argument
++(``agent``).  AIAgent keeps thin forwarder methods for backward
++compatibility.
++
++* ``run_codex_app_server_turn`` — drives one turn through the
++  ``codex_app_server`` subprocess client (used when a Codex CLI install
++  is the active provider).
++* ``run_codex_stream`` — streams a Codex Responses API call (the
++  ``codex_responses`` api_mode).
++* ``run_codex_create_stream_fallback`` — recovery path when the
++  Responses ``stream=True`` initial create fails.
++"""
++
++from __future__ import annotations
++
++import logging
++import os
++import time
++from types import SimpleNamespace
++from typing import Any, Dict, List
++
++logger = logging.getLogger(__name__)
++
++
++def _codex_note_to_tool_progress(note: dict) -> tuple[str, str, dict] | None:
++    """Map a Codex app-server ``item/started`` notification to a Hermes
++    tool-progress event ``(tool_name, preview, args)``.
++
++    The Codex app-server runtime processes ``item/started`` notifications for
++    command execution, file changes, and MCP/dynamic tool calls, but never
++    surfaced them as Hermes tool-progress events — so gateways (Telegram, etc.)
++    showed no verbose "running X" breadcrumbs on this route while every other
++    provider did (#38835). Returns None for items that aren't tool-shaped.
++    """
++    if not isinstance(note, dict) or note.get("method") != "item/started":
++        return None
++    params = note.get("params") or {}
++    item = params.get("item") or {}
++    if not isinstance(item, dict):
++        return None
++
++    item_type = item.get("type") or ""
++    if item_type == "commandExecution":
++        command = item.get("command") or ""
++        return "exec_command", command, {"command": command, "cwd": item.get("cwd") or ""}
++
++    if item_type == "fileChange":
++        changes = item.get("changes") or []
++        preview = "file changes"
++        if isinstance(changes, list) and changes:
++            paths = [
++                str(change.get("path"))
++                for change in changes
++                if isinstance(change, dict) and change.get("path")
++            ]
++            if paths:
++                preview = ", ".join(paths[:3])
++                if len(paths) > 3:
++                    preview += f", +{len(paths) - 3} more"
++        return "apply_patch", preview, {"changes": changes}
++
++    if item_type == "mcpToolCall":
++        server = item.get("server") or "mcp"
++        tool = item.get("tool") or "unknown"
++        args = item.get("arguments") or {}
++        if not isinstance(args, dict):
++            args = {"arguments": args}
++        return f"mcp.{server}.{tool}", tool, args
++
++    if item_type == "dynamicToolCall":
++        tool = item.get("tool") or "unknown"
++        args = item.get("arguments") or {}
++        if not isinstance(args, dict):
++            args = {"arguments": args}
++        return tool, tool, args
++
++    return None
++
++
++def _coerce_usage_int(value: Any) -> int:
++    if isinstance(value, bool):
++        return 0
++    if isinstance(value, int):
++        return max(value, 0)
++    if isinstance(value, float):
++        return max(int(value), 0)
++    if isinstance(value, str):
++        try:
++            return max(int(value), 0)
++        except ValueError:
++            return 0
++    return 0
++
++
++def _record_codex_app_server_usage(agent, turn) -> dict[str, Any]:
++    """Translate Codex app-server token usage into Hermes accounting.
++
++    Codex app-server reports usage via thread/tokenUsage/updated as:
++    inputTokens, cachedInputTokens, outputTokens, reasoningOutputTokens,
++    totalTokens.
++
++    Hermes' canonical prompt bucket includes uncached input + cached input.
++    The Codex app-server protocol does not currently expose cache-write tokens,
++    so that bucket remains zero on this runtime.
++
++    Even when Codex omits usage for a turn, Hermes should still count that turn
++    as one API call for session/status accounting.
++    """
++    agent.session_api_calls += 1
++
++    usage = getattr(turn, "token_usage_last", None)
++    if not isinstance(usage, dict) or not usage:
++        compressor = getattr(agent, "context_compressor", None)
++        if (
++            compressor is not None
++            and getattr(compressor, "awaiting_real_usage_after_compression", False)
++        ):
++            # No usage means this turn cannot adjudicate the pending compaction.
++            # Consume the marker so a later unrelated reading is not charged to
++            # it and preflight deferral cannot stay latched indefinitely.
++            compressor.update_from_response({})
++        if agent._session_db and agent.session_id:
++            try:
++                if not agent._session_db_created:
++                    agent._ensure_db_session()
++                agent._session_db.update_token_counts(
++                    agent.session_id,
++                    model=agent.model,
++                    billing_provider=agent.provider,
++                    billing_base_url=agent.base_url,
++                    billing_mode="subscription_included",
++                    api_call_count=1,
++                )
++            except Exception as exc:
++                logger.debug(
++                    "Codex app-server api-call persistence failed (session=%s): %s",
++                    agent.session_id, exc,
++                )
++        return {}
++
++    from agent.usage_pricing import CanonicalUsage, estimate_usage_cost
++
++    input_tokens = _coerce_usage_int(usage.get("inputTokens"))
++    cache_read_tokens = _coerce_usage_int(usage.get("cachedInputTokens"))
++    output_tokens = _coerce_usage_int(usage.get("outputTokens"))
++    reasoning_tokens = _coerce_usage_int(usage.get("reasoningOutputTokens"))
++    reported_total = _coerce_usage_int(usage.get("totalTokens"))
++
++    canonical_usage = CanonicalUsage(
++        input_tokens=input_tokens,
++        output_tokens=output_tokens,
++        cache_read_tokens=cache_read_tokens,
++        cache_write_tokens=0,
++        reasoning_tokens=reasoning_tokens,
++        raw_usage=usage,
++    )
++    prompt_tokens = canonical_usage.prompt_tokens
++    completion_tokens = canonical_usage.output_tokens
++    total_tokens = reported_total or canonical_usage.total_tokens
++    usage_dict = {
++        "prompt_tokens": prompt_tokens,
++        "completion_tokens": completion_tokens,
++        "total_tokens": total_tokens,
++        "input_tokens": canonical_usage.input_tokens,
++        "output_tokens": canonical_usage.output_tokens,
++        "cache_read_tokens": canonical_usage.cache_read_tokens,
++        "cache_write_tokens": canonical_usage.cache_write_tokens,
++        "reasoning_tokens": canonical_usage.reasoning_tokens,
++    }
++
++    compressor = getattr(agent, "context_compressor", None)
++    if compressor is not None:
++        try:
++            compressor.update_from_response(usage_dict)
++            context_window = getattr(turn, "model_context_window", None)
++            if isinstance(context_window, int) and context_window > 0:
++                compressor.context_length = context_window
++        except Exception:
++            logger.debug("codex app-server usage update failed", exc_info=True)
++
++    agent.session_prompt_tokens += prompt_tokens
++    agent.session_completion_tokens += completion_tokens
++    agent.session_total_tokens += total_tokens
++    agent.session_input_tokens += canonical_usage.input_tokens
++    agent.session_output_tokens += canonical_usage.output_tokens
++    agent.session_cache_read_tokens += canonical_usage.cache_read_tokens
++    agent.session_cache_write_tokens += canonical_usage.cache_write_tokens
++    agent.session_reasoning_tokens += canonical_usage.reasoning_tokens
++
++    cost_result = estimate_usage_cost(
++        agent.model,
++        canonical_usage,
++        provider=agent.provider,
++        base_url=agent.base_url,
++        api_key=getattr(agent, "api_key", ""),
++    )
++    if cost_result.amount_usd is not None:
++        agent.session_estimated_cost_usd += float(cost_result.amount_usd)
++    agent.session_cost_status = cost_result.status
++    agent.session_cost_source = cost_result.source
++
++    if agent._session_db and agent.session_id:
++        try:
++            if not agent._session_db_created:
++                agent._ensure_db_session()
++            agent._session_db.update_token_counts(
++                agent.session_id,
++                input_tokens=canonical_usage.input_tokens,
++                output_tokens=canonical_usage.output_tokens,
++                cache_read_tokens=canonical_usage.cache_read_tokens,
++                cache_write_tokens=canonical_usage.cache_write_tokens,
++                reasoning_tokens=canonical_usage.reasoning_tokens,
++                estimated_cost_usd=float(cost_result.amount_usd)
++                if cost_result.amount_usd is not None else None,
++                cost_status=cost_result.status,
++                cost_source=cost_result.source,
++                billing_provider=agent.provider,
++                billing_base_url=agent.base_url,
++                billing_mode="subscription_included"
++                if cost_result.status == "included" else None,
++                model=agent.model,
++                api_call_count=1,
++            )
++        except Exception as exc:
++            logger.debug(
++                "Codex app-server token persistence failed (session=%s, tokens=%d): %s",
++                agent.session_id, total_tokens, exc,
++            )
++
++    return {
++        **usage_dict,
++        "last_prompt_tokens": prompt_tokens,
++        "estimated_cost_usd": float(cost_result.amount_usd)
++        if cost_result.amount_usd is not None else None,
++        "cost_status": cost_result.status,
++        "cost_source": cost_result.source,
++    }
++
++
++def _record_codex_app_server_compaction(
++    agent,
++    turn,
++    *,
++    approx_tokens: int | None = None,
++    force: bool = False,
++) -> bool:
++    """Record a Codex-native context compaction boundary in Hermes state.
++
++    The app-server owns the compacted thread context, so Hermes should not
++    rewrite local transcript rows here; state.db records the boundary via the
++    session event/usage counters while preserving the visible transcript.
++    """
++    if not force and not getattr(turn, "compacted", False):
++        return False
++
++    thread_id = getattr(turn, "thread_id", None) or ""
++    turn_id = getattr(turn, "turn_id", None) or ""
++    logger.info(
++        "codex app-server compaction observed: session=%s thread=%s turn=%s force=%s",
++        getattr(agent, "session_id", None) or "none",
++        thread_id,
++        turn_id,
++        force,
++    )
++    if not force:
++        try:
++            from agent.conversation_compression import COMPACTION_STATUS
++
++            agent._emit_status(COMPACTION_STATUS)
++        except Exception:
++            pass
++
++    compressor = getattr(agent, "context_compressor", None)
++    if compressor is not None:
++        compressor.compression_count = getattr(
++            compressor, "compression_count", 0
++        ) + 1
++        compressor.last_compression_rough_tokens = approx_tokens or 0
++        # The app server has already completed a real compaction boundary. Its
++        # usage update (when supplied) is therefore the same real-vs-real
++        # effectiveness verdict used by the normal compression path.
++        if hasattr(compressor, "_verify_compaction_cleared_threshold"):
++            compressor._verify_compaction_cleared_threshold = True
++        if not getattr(turn, "token_usage_last", None):
++            compressor.last_prompt_tokens = -1
++            compressor.last_completion_tokens = 0
++            compressor.awaiting_real_usage_after_compression = True
++
++    agent._last_compaction_in_place = False
++    try:
++        if getattr(agent, "event_callback", None):
++            agent.event_callback(
++                "session:compress",
++                {
++                    "platform": getattr(agent, "platform", None) or "",
++                    "session_id": getattr(agent, "session_id", None) or "",
++                    "old_session_id": "",
++                    "in_place": False,
++                    "compression_count": getattr(
++                        compressor, "compression_count", 0
++                    )
++                    if compressor is not None
++                    else 0,
++                    "runtime": "codex_app_server",
++                    "thread_id": thread_id,
++                    "turn_id": turn_id,
++                },
++            )
++    except Exception:
++        logger.debug("event_callback error on codex session:compress", exc_info=True)
++
++    return True
++
++
++def run_codex_app_server_turn(
++    agent,
++    *,
++    user_message: str,
++    original_user_message: Any,
++    messages: List[Dict[str, Any]],
++    effective_task_id: str,
++    should_review_memory: bool = False,
++) -> Dict[str, Any]:
++    """Codex app-server runtime path. Hands the entire turn to a `codex
++    app-server` subprocess and projects its events back into Hermes'
++    messages list so memory/skill review keep working.
++
++    Called from run_conversation() when agent.api_mode == "codex_app_server".
++    Returns the same dict shape as the chat_completions path.
++    """
++    from agent.transports.codex_app_server_session import (
++        CodexAppServerSession,
++        _ServerRequestRouting,
++    )
++
++    # Lazy session: one CodexAppServerSession per AIAgent instance.
++    # Spawned on first turn, reused across turns, closed at AIAgent
++    # shutdown (see _cleanup hook).
++    if not hasattr(agent, "_codex_session") or agent._codex_session is None:
++        from agent.runtime_cwd import resolve_agent_cwd
++
++        cwd = getattr(agent, "session_cwd", None) or str(resolve_agent_cwd())
++        # Approval callback: defer to Hermes' standard prompt flow if a
++        # CLI thread has installed one. Gateway / cron contexts get the
++        # codex-side fail-closed default.
++        try:
++            from tools.terminal_tool import _get_approval_callback
++            approval_callback = _get_approval_callback()
++        except Exception:
++            approval_callback = None
++
++        # Gateway / cron contexts have no UI to surface codex's approval
++        # requests through, so codex app-server exec / apply_patch requests
++        # fail closed (silently decline) by default. When the user has
++        # explicitly opted out of Hermes approvals — via `approvals.mode: off`
++        # in config, the /yolo session toggle, or --yolo / HERMES_YOLO_MODE —
++        # honor that and let codex's own sandbox permission profile
++        # (~/.codex/config.toml) be the policy gate instead of double-gating
++        # with a missing Hermes UI. Defaults (manual/smart/unset) preserve the
++        # current fail-closed behavior — this is a no-op for those users.
++        auto_approve_requests = False
++        try:
++            from tools.approval import is_approval_bypass_active
++
++            auto_approve_requests = is_approval_bypass_active()
++        except Exception:
++            logger.debug(
++                "codex app-server: approval-bypass lookup failed; "
++                "keeping fail-closed default",
++                exc_info=True,
++            )
++
++        def _on_codex_event(note: dict) -> None:
++            # Bridge Codex app-server item/started notifications to Hermes
++            # tool-progress so gateways show verbose "running X" breadcrumbs
++            # on this route too (#38835).
++            progress_callback = getattr(agent, "tool_progress_callback", None)
++            if progress_callback is None:
++                return
++            mapped = _codex_note_to_tool_progress(note)
++            if mapped is None:
++                return
++            tool_name, preview, args = mapped
++            try:
++                progress_callback("tool.started", tool_name, preview, args)
++            except Exception:
++                logger.debug("codex tool-progress callback raised", exc_info=True)
++
++        agent._codex_session = CodexAppServerSession(
++            cwd=cwd,
++            approval_callback=approval_callback,
++            request_routing=_ServerRequestRouting(
++                auto_approve_exec=auto_approve_requests,
++                auto_approve_apply_patch=auto_approve_requests,
++            ),
++            on_event=_on_codex_event,
++        )
++
++    # NOTE: the user message is ALREADY appended to messages by the
++    # standard run_conversation() flow (line ~11823) before the early
++    # return reaches us. Do NOT append again — that would duplicate.
++
++    try:
++        turn = agent._codex_session.run_turn(user_input=user_message)
++    except Exception as exc:
++        logger.exception("codex app-server turn failed")
++        # Crash → unconditionally drop the session so the next turn
++        # respawns from scratch instead of reusing a dead client.
++        try:
++            agent._codex_session.close()
++        except Exception:
++            pass
++        agent._codex_session = None
++        return {
++            "final_response": (
++                f"Codex app-server turn failed: {exc}. "
++                f"Fall back to default runtime with `/codex-runtime auto`."
++            ),
++            "messages": messages,
++            "api_calls": 0,
++            "completed": False,
++            "partial": True,
++            "error": str(exc),
++        }
++
++    # If the turn signalled the underlying client is wedged (deadline
++    # blown, post-tool watchdog tripped, OAuth refresh died, subprocess
++    # exited), retire the session so the next turn respawns codex
++    # rather than riding the broken process. Mirrors openclaw beta.8's
++    # "retire timed-out app-server clients" fix.
++    if getattr(turn, "should_retire", False):
++        logger.warning(
++            "codex app-server session retired (turn error: %s)",
++            turn.error,
++        )
++        try:
++            agent._codex_session.close()
++        except Exception:
++            pass
++        agent._codex_session = None
++
++    # Splice projected messages into the conversation. The projector emits
++    # standard {role, content, tool_calls, tool_call_id} entries, which
++    # is exactly what curator.py / sessions DB expect.
++    if turn.projected_messages:
++        messages.extend(turn.projected_messages)
++
++        # Persist the newly-projected assistant/tool messages ourselves.
++        # This path is an early return that bypasses conversation_loop, whose
++        # normal per-step _persist_session() calls would otherwise flush them.
++        # The inbound user turn was already flushed at turn start
++        # (turn_context.py _persist_session), and _flush_messages_to_session_db
++        # is idempotent via the intrinsic _DB_PERSISTED_MARKER — so this writes
++        # ONLY the new codex projected rows and does NOT re-write the user turn.
++        # Keeping the agent as the sole persister lets us return
++        # agent_persisted=True below, so the gateway skips its own DB write and
++        # we avoid the #860/#42039 duplicate user-message write (append_message
++        # is a raw INSERT with no dedup, so a gateway re-write would duplicate
++        # the already-flushed user turn). See gateway/run.py agent_persisted.
++        if getattr(agent, "_session_db", None) is not None:
++            try:
++                agent._flush_messages_to_session_db(messages)
++            except Exception:
++                logger.debug(
++                    "codex app-server projected-message flush failed",
++                    exc_info=True,
++                )
++
++
++    # Counter ticks for the agent-improvement loop.
++    # _turns_since_memory and _user_turn_count are ALREADY incremented
++    # in the run_conversation() pre-loop block (lines ~11793-11817) so we
++    # do NOT touch them here — that would double-count.
++    # Only _iters_since_skill needs explicit increment, since the
++    # chat_completions loop bumps it per tool iteration (line ~12110)
++    # and that loop is bypassed on this path.
++    agent._iters_since_skill = (
++        getattr(agent, "_iters_since_skill", 0) + turn.tool_iterations
++    )
++    _record_codex_app_server_compaction(agent, turn)
++    usage_result = _record_codex_app_server_usage(agent, turn)
++    api_calls = 1
++
++    # Now check the skill nudge AFTER iters were incremented — same
++    # pattern the chat_completions path uses (line ~15432).
++    should_review_skills = False
++    if (
++        agent._skill_nudge_interval > 0
++        and agent._iters_since_skill >= agent._skill_nudge_interval
++        and "skill_manage" in agent.valid_tool_names
++    ):
++        should_review_skills = True
++        agent._iters_since_skill = 0
++
++    # External memory provider sync (mirrors line ~15439). Skipped on
++    # interrupt/error to avoid feeding partial transcripts to memory.
++    if not turn.interrupted and turn.error is None:
++        try:
++            agent._sync_external_memory_for_turn(
++                original_user_message=original_user_message,
++                final_response=turn.final_text,
++                interrupted=False,
++                messages=messages,
++            )
++        except Exception:
++            logger.debug("external memory sync raised", exc_info=True)
++
++    # Background review fork — same cadence + signature as the default
++    # path (line ~15449). Only fires when a trigger actually tripped AND
++    # we have a real final response.
++    if (
++        turn.final_text
++        and not turn.interrupted
++        and (should_review_memory or should_review_skills)
++    ):
++        try:
++            agent._spawn_background_review(
++                messages_snapshot=list(messages),
++                review_memory=should_review_memory,
++                review_skills=should_review_skills,
++            )
++        except Exception:
++            logger.debug("background review spawn raised", exc_info=True)
++
++    return {
++        "final_response": turn.final_text,
++        "messages": messages,
++        "api_calls": api_calls,
++        "completed": not turn.interrupted and turn.error is None,
++        "partial": turn.interrupted or turn.error is not None,
++        "error": turn.error,
++        # The codex app-server runtime IS an early-return path that bypasses
++        # conversation_loop, but we flush the projected assistant/tool messages
++        # ourselves above (see the _flush_messages_to_session_db call after
++        # messages.extend). The inbound user turn was already flushed at turn
++        # start (turn_context._persist_session) and the flush dedups via
++        # _DB_PERSISTED_MARKER, so state.db ends up with each real message
++        # exactly once and session_search / conversation-distill see the full
++        # gateway conversation. Report agent_persisted=True so the gateway
++        # skips its own append_to_transcript DB write — writing again there
++        # would re-INSERT the already-flushed user turn (append_message has no
++        # dedup), reintroducing the #860 / #42039 duplicate-write bug.
++        "agent_persisted": True,
++        "codex_thread_id": turn.thread_id,
++        "codex_turn_id": turn.turn_id,
++        **usage_result,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Event-driven Responses streaming
++#
++# OpenAI ships its consumer Codex backend (chatgpt.com/backend-api/codex) on
++# a different schedule from the openai Python SDK.  The high-level
++# ``client.responses.stream(...)`` helper reconstructs a typed Response from
++# the terminal ``response.completed`` event's ``response.output`` field, and
++# when that field drifts to ``null`` (gpt-5.5, May 2026) the SDK raises
++# ``TypeError: 'NoneType' object is not iterable`` mid-iteration.
++#
++# We sidestep the whole class of failure by going one level lower:
++# ``client.responses.create(stream=True)`` returns the raw AsyncIterable of
++# SSE events, and we assemble the final response object purely from
++# ``response.output_item.done`` events as they arrive.  We never read
++# ``response.completed.response.output`` for content reconstruction, so the
++# backend can return ``null``, ``[]``, a string, or omit the field entirely
++# and we don't care.
++#
++# This mirrors what the OpenClaw TS implementation does for the same backend
++# and is structurally immune to the bug class rather than patched.
++# ---------------------------------------------------------------------------
++
++
++_TERMINAL_EVENT_TYPES = frozenset({
++    "response.completed",
++    "response.incomplete",
++    "response.failed",
++})
++
++
++def _event_field(event: Any, name: str, default: Any = None) -> Any:
++    """Field access that handles both attr-style (SDK objects) and dict (raw JSON) events."""
++    value = getattr(event, name, None)
++    if value is None and isinstance(event, dict):
++        value = event.get(name, default)
++    return value if value is not None else default
++
++
++def _item_field(item: Any, name: str, default: Any = None) -> Any:
++    """Field access for nested Response items (attr-style SDK object or dict)."""
++    value = getattr(item, name, None)
++    if value is None and isinstance(item, dict):
++        value = item.get(name, default)
++    return value if value is not None else default
++
++
++def _raise_stream_error(event: Any) -> None:
++    """Raise a ``_StreamErrorEvent`` from a ``type=error`` SSE frame.
++
++    Imported lazily so this module stays importable from places that don't
++    pull in ``run_agent`` (e.g. plugin code, doc tools).
++    """
++    from run_agent import _StreamErrorEvent
++    message = (_event_field(event, "message", "") or "stream emitted error event").strip()
++    raise _StreamErrorEvent(
++        message,
++        code=_event_field(event, "code"),
++        param=_event_field(event, "param"),
++    )
++
++
++def _consume_codex_event_stream(
++    event_iter: Any,
++    *,
++    model: str,
++    on_text_delta=None,
++    on_reasoning_delta=None,
++    on_first_delta=None,
++    on_event=None,
++    interrupt_check=None,
++) -> SimpleNamespace:
++    """Consume a Codex Responses SSE event stream and return a final response.
++
++    The returned object is a ``SimpleNamespace`` shaped like the SDK's typed
++    ``Response`` for the fields downstream code actually reads:
++
++    * ``output``: list of output items, assembled from ``response.output_item.done``.
++      For tool-call turns this contains the function_call items; for plain-text
++      turns it contains a synthesized ``message`` item built from streamed deltas
++      if no message item was emitted directly.
++    * ``output_text``: assembled text from ``response.output_text.delta`` deltas.
++    * ``usage``: copied from the terminal event's ``response.usage`` (when present).
++    * ``status``: ``completed`` / ``incomplete`` / ``failed`` (or ``completed`` if
++      the stream ended without a terminal frame but produced content).
++    * ``id``: ``response.id`` when present.
++    * ``incomplete_details``: passed through for ``response.incomplete`` frames.
++    * ``error``: passed through for ``response.failed`` frames.
++    * ``model``: from kwargs (the wire model name is not authoritative).
++
++    Critically, we never read ``response.output`` from the terminal event for
++    content reconstruction — only ``usage``, ``status``, ``id``.  That field
++    being ``null`` / ``[]`` / missing is fine.
++
++    Callbacks:
++
++    * ``on_text_delta(str)`` — fires per ``response.output_text.delta``, suppressed
++      once a function_call event is seen (so tool-call turns don't bleed text
++      into the chat).
++    * ``on_reasoning_delta(str)`` — fires per ``response.reasoning.*.delta``.
++    * ``on_first_delta()`` — one-shot, fires on the first text delta only.
++    * ``on_event(event)`` — fires for every event before any other processing.
++      Used for watchdog activity, debug logging, anything wire-shape-agnostic.
++    * ``interrupt_check()`` — returns True to break the loop early.
++    """
++    collected_output_items: List[Any] = []
++    collected_text_deltas: List[str] = []
++    has_tool_calls = False
++    first_delta_fired = False
++    active_message_phase: str | None = None
++    terminal_status: str = "completed"
++    terminal_usage: Any = None
++    terminal_response_id: str = None
++    terminal_incomplete_details: Any = None
++    terminal_error: Any = None
++    saw_terminal = False
++
++    for event in event_iter:
++        if on_event is not None:
++            try:
++                on_event(event)
++            except (TimeoutError, InterruptedError):
++                # Control-flow signals from watchdog/cancellation hooks must
++                # propagate, not get swallowed as "debug noise".
++                raise
++            except Exception:
++                # Genuine bugs in third-party debug/log hooks shouldn't break
++                # stream consumption.
++                logger.debug("Codex stream on_event hook raised", exc_info=True)
++        if interrupt_check is not None and interrupt_check():
++            break
++
++        event_type = _event_field(event, "type", "")
++        if not isinstance(event_type, str):
++            event_type = ""
++
++        # ``error`` SSE frames carry the provider's real failure reason
++        # (subscription / quota / model-not-available / rejected-reasoning-replay)
++        # but never appear in the terminal set.  Surface them as a structured
++        # exception so the credential pool + error classifier see the body.
++        if event_type == "error":
++            _raise_stream_error(event)
++
++        # Track the phase of the active streamed message item.  Codex/Harmony
++        # ``commentary``/``analysis`` text is mid-turn preamble/progress
++        # narration, never the final answer.  We still collect completed output
++        # items for replay, but route those deltas to the reasoning callback so
++        # they display like thinking text instead of assistant content.
++        if event_type == "response.output_item.added":
++            item = _event_field(event, "item")
++            item_type = _item_field(item, "type", "")
++            if item_type == "message":
++                phase = _item_field(item, "phase", None)
++                active_message_phase = phase.strip().lower() if isinstance(phase, str) else None
++            else:
++                active_message_phase = None
++            if "function_call" in str(item_type):
++                has_tool_calls = True
++            continue
++
++        if "output_text.delta" in event_type or event_type == "response.output_text.delta":
++            delta_text = _event_field(event, "delta", "")
++            is_commentary_delta = active_message_phase in {"commentary", "analysis"}
++            if delta_text and is_commentary_delta:
++                # Commentary streams through the reasoning channel, not the
++                # visible answer stream (and stays out of output_text).
++                if on_reasoning_delta is not None:
++                    try:
++                        on_reasoning_delta(delta_text)
++                    except Exception:
++                        logger.debug("Codex stream on_reasoning_delta raised", exc_info=True)
++            elif delta_text:
++                collected_text_deltas.append(delta_text)
++                if not has_tool_calls:
++                    if not first_delta_fired:
++                        first_delta_fired = True
++                        if on_first_delta is not None:
++                            try:
++                                on_first_delta()
++                            except Exception:
++                                logger.debug("Codex stream on_first_delta raised", exc_info=True)
++                    if on_text_delta is not None:
++                        try:
++                            on_text_delta(delta_text)
++                        except Exception:
++                            logger.debug("Codex stream on_text_delta raised", exc_info=True)
++            continue
++
++        if "function_call" in event_type:
++            has_tool_calls = True
++            # fall through — function_call items still get added on output_item.done
++
++        if "reasoning" in event_type and "delta" in event_type:
++            reasoning_text = _event_field(event, "delta", "")
++            if reasoning_text and on_reasoning_delta is not None:
++                try:
++                    on_reasoning_delta(reasoning_text)
++                except Exception:
++                    logger.debug("Codex stream on_reasoning_delta raised", exc_info=True)
++            continue
++
++        if event_type == "response.output_item.done":
++            done_item = _event_field(event, "item")
++            if done_item is not None:
++                collected_output_items.append(done_item)
++            continue
++
++        if event_type in _TERMINAL_EVENT_TYPES:
++            saw_terminal = True
++            resp_obj = _event_field(event, "response")
++            if resp_obj is not None:
++                terminal_usage = getattr(resp_obj, "usage", None)
++                if terminal_usage is None and isinstance(resp_obj, dict):
++                    terminal_usage = resp_obj.get("usage")
++                rid = getattr(resp_obj, "id", None)
++                if rid is None and isinstance(resp_obj, dict):
++                    rid = resp_obj.get("id")
++                terminal_response_id = rid
++                rstatus = getattr(resp_obj, "status", None)
++                if rstatus is None and isinstance(resp_obj, dict):
++                    rstatus = resp_obj.get("status")
++                if isinstance(rstatus, str):
++                    terminal_status = rstatus
++                if event_type == "response.incomplete":
++                    terminal_incomplete_details = getattr(resp_obj, "incomplete_details", None)
++                    if terminal_incomplete_details is None and isinstance(resp_obj, dict):
++                        terminal_incomplete_details = resp_obj.get("incomplete_details")
++                if event_type == "response.failed":
++                    terminal_error = getattr(resp_obj, "error", None)
++                    if terminal_error is None and isinstance(resp_obj, dict):
++                        terminal_error = resp_obj.get("error")
++            if event_type == "response.completed":
++                terminal_status = terminal_status or "completed"
++            elif event_type == "response.incomplete":
++                terminal_status = terminal_status or "incomplete"
++            elif event_type == "response.failed":
++                terminal_status = terminal_status or "failed"
++            # Stop on terminal event.
++            break
++
++    # Build the final output list.  Prefer items observed via output_item.done;
++    # if none arrived but we streamed plain text deltas (no tool calls), synthesize
++    # a single message item so downstream normalization has something to work with.
++    if collected_output_items:
++        output = list(collected_output_items)
++    elif collected_text_deltas and not has_tool_calls:
++        assembled = "".join(collected_text_deltas)
++        output = [SimpleNamespace(
++            type="message",
++            role="assistant",
++            status="completed",
++            content=[SimpleNamespace(type="output_text", text=assembled)],
++        )]
++    else:
++        output = []
++
++    # If the stream ended without any terminal event AND produced no usable
++    # content (no items, no text deltas), surface that as a RuntimeError so
++    # callers can distinguish "stream truncated mid-flight / provider rejected
++    # the call" from "stream completed with empty body".  This preserves the
++    # signal the SDK's high-level helper used to raise as
++    # ``RuntimeError("Didn't receive a `response.completed` event.")``.
++    if not saw_terminal and not output:
++        raise RuntimeError(
++            "Codex Responses stream did not emit a terminal response"
++        )
++
++    assembled_text = "".join(collected_text_deltas)
++
++    final = SimpleNamespace(
++        output=output,
++        output_text=assembled_text,
++        usage=terminal_usage,
++        status=terminal_status,
++        id=terminal_response_id,
++        model=model,
++        incomplete_details=terminal_incomplete_details,
++        error=terminal_error,
++    )
++    return final
++
++
++def run_codex_stream(agent, api_kwargs: dict, client: Any = None, on_first_delta=None):
++    """Execute one streaming Responses API request and return the final response.
++
++    Uses ``responses.create(stream=True)`` (low-level raw event iteration)
++    rather than the high-level ``responses.stream(...)`` helper.  This makes
++    us structurally immune to backend drift in the ``response.completed``
++    payload shape — we never let the SDK reconstruct a typed object from
++    the terminal event's ``output`` field.
++    """
++    import httpx as _httpx
++
++    active_client = client or agent._ensure_primary_openai_client(reason="codex_stream_direct")
++    max_stream_retries = 1
++    # Accumulate streamed text so callers / compat shims can read it.
++    agent._codex_streamed_text_parts: list = []
++
++    def _on_text_delta(text: str) -> None:
++        agent._codex_streamed_text_parts.append(text)
++        agent._fire_stream_delta(text)
++
++    def _on_reasoning_delta(text: str) -> None:
++        agent._fire_reasoning_delta(text)
++
++    def _on_event(event: Any) -> None:
++        # TTFB watchdog and activity touch — runs once per SSE event.
++        agent._codex_stream_last_event_ts = time.time()
++        agent._touch_activity("receiving stream response")
++
++    def _interrupt_check() -> bool:
++        return bool(agent._interrupt_requested)
++
++    for attempt in range(max_stream_retries + 1):
++        if agent._interrupt_requested:
++            raise InterruptedError("Agent interrupted before Codex stream retry")
++
++        stream_kwargs = dict(api_kwargs)
++        stream_kwargs["stream"] = True
++
++        try:
++            event_stream = active_client.responses.create(**stream_kwargs)
++        except (_httpx.RemoteProtocolError, _httpx.ReadTimeout, _httpx.ConnectError, ConnectionError) as exc:
++            if attempt < max_stream_retries:
++                logger.debug(
++                    "Codex Responses stream connect failed (attempt %s/%s); retrying. %s error=%s",
++                    attempt + 1, max_stream_retries + 1,
++                    agent._client_log_context(), exc,
++                )
++                continue
++            raise
++
++        try:
++            # Compatibility: some mocks/providers return a concrete response
++            # instead of an iterable.  Pass it straight through.
++            if hasattr(event_stream, "output") and not hasattr(event_stream, "__iter__"):
++                return event_stream
++
++            try:
++                final = _consume_codex_event_stream(
++                    event_stream,
++                    model=api_kwargs.get("model"),
++                    on_text_delta=_on_text_delta,
++                    on_reasoning_delta=_on_reasoning_delta,
++                    on_first_delta=on_first_delta,
++                    on_event=_on_event,
++                    interrupt_check=_interrupt_check,
++                )
++            except (_httpx.RemoteProtocolError, _httpx.ReadTimeout, _httpx.ConnectError, ConnectionError) as exc:
++                if attempt < max_stream_retries:
++                    logger.debug(
++                        "Codex Responses stream transport failed mid-iteration "
++                        "(attempt %s/%s); retrying. %s error=%s",
++                        attempt + 1, max_stream_retries + 1,
++                        agent._client_log_context(), exc,
++                    )
++                    continue
++                raise
++
++            if final.status in {"incomplete", "failed"}:
++                logger.warning(
++                    "Codex Responses stream terminal status=%s "
++                    "(incomplete_details=%s, error=%s, streamed_chars=%d). %s",
++                    final.status, final.incomplete_details, final.error,
++                    sum(len(p) for p in agent._codex_streamed_text_parts),
++                    agent._client_log_context(),
++                )
++
++            return final
++        finally:
++            close_fn = getattr(event_stream, "close", None)
++            if callable(close_fn):
++                try:
++                    close_fn()
++                except Exception:
++                    pass
++
++
++def run_codex_create_stream_fallback(agent, api_kwargs: dict, client: Any = None):
++    """Backward-compatible alias for the unified event-driven path.
++
++    Historically this was the fallback when the SDK's high-level
++    ``responses.stream(...)`` helper raised on shape drift.  The primary
++    path now does exactly what the fallback did, so this just forwards.
++    Kept as a public symbol because tests and a small number of call sites
++    still reference it by name.
++    """
++    return run_codex_stream(agent, api_kwargs, client=client)
++
++
++__all__ = [
++    "run_codex_app_server_turn",
++    "run_codex_stream",
++    "run_codex_create_stream_fallback",
++    "_consume_codex_event_stream",
++]
+diff --git a/hermes_cli/auth.py b/hermes_cli/auth.py
+index fdb9bb58b2..3e842fa7e4 100644
+--- a/hermes_cli/auth.py
++++ b/hermes_cli/auth.py
+@@ -232,6 +232,28 @@ PROVIDER_REGISTRY: Dict[str, ProviderConfig] = {
+         inference_base_url=DEFAULT_COPILOT_ACP_BASE_URL,
+         base_url_env_var="COPILOT_ACP_BASE_URL",
+     ),
++    # Luban = Claude Code CLI via stream-json subprocess (鲁班 transport).
++    # Registered here (like copilot-acp) because the auto-extend block at
++    # line ~455 only picks up auth_type="api_key" profiles — external_process
++    # providers must be declared in this dict to be recognized by
++    # resolve_provider(). The actual client (ClaudeStreamJsonClient) lives in
++    # plugins/model-providers/claude-code/; command/args resolution is in
++    # runtime_provider.resolve_runtime_provider() (luban branch).
++    "luban": ProviderConfig(
++        id="luban",
++        name="Claude Code CLI (Luban)",
++        auth_type="external_process",
++        inference_base_url="acp://claude-code",
++    ),
++    # Mogong = Codex CLI via exec --json subprocess (墨工 transport).
++    # Symmetric to luban; auth from ~/.codex/auth.json (OPENAI_API_KEY).
++    # Client = CodexStreamJsonClient in plugins/model-providers/mogong/.
++    "mogong": ProviderConfig(
++        id="mogong",
++        name="Codex CLI (Mogong)",
++        auth_type="external_process",
++        inference_base_url="acp://codex",
++    ),
+     "gemini": ProviderConfig(
+         id="gemini",
+         name="Google AI Studio",
+diff --git a/hermes_cli/runtime_provider.py b/hermes_cli/runtime_provider.py
+index 6fee9b013a..21d506639b 100644
+--- a/hermes_cli/runtime_provider.py
++++ b/hermes_cli/runtime_provider.py
+@@ -1892,6 +1892,97 @@ def resolve_runtime_provider(
+             "requested_provider": requested_provider,
+         }
+ 
++    # Luban (Claude Code CLI via stream-json subprocess) — 鲁班 transport.
++    # External process like copilot-acp, but speaks Claude Code's stream-json
++    # protocol (not ACP JSON-RPC). The ClaudeStreamJsonClient lives in the
++    # plugins/model-providers/claude-code/ plugin; this branch only resolves
++    # command/args so _resolve_delegation_credentials can pass them through.
++    # ponytail: command/args resolution duplicated from claude_client._resolve_command
++    # to avoid a runtime_provider→plugin import (cycle risk). Keep in sync.
++    if provider == "luban":
++        import shutil as _shutil_luban
++        _luban_cmd = os.environ.get("HERMES_CLAUDE_COMMAND", "").strip()
++        if _luban_cmd:
++            _luban_resolved = _shutil_luban.which(_luban_cmd) or _luban_cmd
++        else:
++            _luban_resolved = None
++            for _cand in ("claude", "claude.exe", "claude.bat"):
++                _hit = _shutil_luban.which(_cand)
++                if _hit:
++                    _luban_resolved = _hit
++                    break
++        if not _luban_resolved:
++            raise AuthError(
++                "Could not find the `claude` CLI on PATH for the luban provider. "
++                "Install Claude Code or set HERMES_CLAUDE_COMMAND.",
++                provider=provider,
++                code="missing_claude_cli",
++            )
++        _luban_args = [
++            "--print",
++            "--input-format", "stream-json",
++            "--output-format", "stream-json",
++            "--verbose",
++        ]
++        if os.environ.get("HERMES_CLAUDE_SKIP_PERMS", "").strip().lower() in ("1", "true", "yes"):
++            _luban_args.append("--dangerously-skip-permissions")
++        _luban_extra = os.environ.get("HERMES_CLAUDE_ARGS", "").strip()
++        if _luban_extra:
++            import shlex as _shlex_luban
++            _luban_args.extend(_shlex_luban.split(_luban_extra))
++        return {
++            "provider": "luban",
++            "api_mode": "chat_completions",
++            "base_url": "acp://claude-code",
++            "api_key": "luban",
++            "command": _luban_resolved,
++            "args": _luban_args,
++            "source": "process",
++            "requested_provider": requested_provider,
++        }
++
++    # Mogong (Codex CLI via exec --json subprocess) — 墨工 transport.
++    # Symmetric to luban; codex auth comes from ~/.codex/auth.json so no
++    # api_key is resolved here. ponytail: command/args resolution mirrored
++    # from codex_client._resolve_command — keep in sync.
++    if provider == "mogong":
++        import shutil as _shutil_mogong
++        _mogong_cmd = os.environ.get("HERMES_CODEX_COMMAND", "").strip()
++        if _mogong_cmd:
++            _mogong_resolved = _shutil_mogong.which(_mogong_cmd) or _mogong_cmd
++        else:
++            _mogong_resolved = None
++            for _cand in ("codex", "codex.exe", "codex.bat"):
++                _hit = _shutil_mogong.which(_cand)
++                if _hit:
++                    _mogong_resolved = _hit
++                    break
++        if not _mogong_resolved:
++            raise AuthError(
++                "Could not find the `codex` CLI on PATH for the mogong provider. "
++                "Install Codex CLI or set HERMES_CODEX_COMMAND.",
++                provider=provider,
++                code="missing_codex_cli",
++            )
++        _mogong_args = ["exec", "--json", "--skip-git-repo-check", "-"]
++        if os.environ.get("HERMES_CODEX_BYPASS", "").strip().lower() in ("1", "true", "yes"):
++            _mogong_args.append("--dangerously-bypass-approvals-and-sandbox")
++        _mogong_extra = os.environ.get("HERMES_CODEX_ARGS", "").strip()
++        if _mogong_extra:
++            import shlex as _shlex_mogong
++            _mogong_args.extend(_shlex_mogong.split(_mogong_extra))
++        return {
++            "provider": "mogong",
++            "api_mode": "chat_completions",
++            "base_url": "acp://codex",
++            "api_key": "mogong",
++            "command": _mogong_resolved,
++            "args": _mogong_args,
++            "source": "process",
++            "requested_provider": requested_provider,
++        }
++
++
+     # Anthropic (native Messages API)
+     if provider == "anthropic":
+         # Allow base URL override from config.yaml model.base_url, but only
+diff --git a/plugins/model-providers/claude-code/__init__.py b/plugins/model-providers/claude-code/__init__.py
+new file mode 100644
+index 0000000000..d9703d4244
+--- /dev/null
++++ b/plugins/model-providers/claude-code/__init__.py
+@@ -0,0 +1,44 @@
++"""Claude Code provider profile (鲁班 transport).
++
++Registers the `claude-code` provider via the model-provider plugin mechanism.
++Like copilot-acp, this is an external subprocess transport — NOT a REST API.
++The profile captures auth/endpoint metadata; the actual client construction
++(ClaudeStreamJsonClient) is selected in auxiliary_client.py /
++agent_runtime_helpers.py by the provider name.
++
++api_mode="chat_completions" routes it through the OpenAI-compatible facade,
++matching how CopilotACPClient plugs into run_agent. The ClaudeStreamJsonClient
++exposes client.chat.completions.create() to satisfy that contract.
++"""
++
++from providers import register_provider
++from providers.base import ProviderProfile
++
++
++class ClaudeCodeProfile(ProviderProfile):
++    """Claude Code CLI — external process, no REST models endpoint."""
++
++    def fetch_models(
++        self,
++        *,
++        api_key: str | None = None,
++        base_url: str | None = None,
++        timeout: float = 8.0,
++    ) -> list[str] | None:
++        """Model listing is handled by the claude CLI subprocess itself."""
++        return None
++
++
++# ponytail: 主名用 "luban" 而非 "claude-code" — 避开 anthropic 插件把
++# "claude-code" 当 alias 占用导致的 last-writer-wins 竞态(否则 alias 表
++# 被 anthropic 覆盖,get_provider_profile("claude-code") 会返回 AnthropicProfile)。
++luban = ClaudeCodeProfile(
++    name="luban",
++    aliases=("claude-code-cli", "claude_code_cli"),
++    api_mode="chat_completions",  # stream-json subprocess uses chat_completions routing
++    env_vars=(),  # auth handled by claude CLI's own config (~/.claude)
++    base_url="acp://claude-code",  # internal scheme — not a real HTTP endpoint
++    auth_type="external_process",
++)
++
++register_provider(luban)
+diff --git a/plugins/model-providers/claude-code/claude_client.py b/plugins/model-providers/claude-code/claude_client.py
+new file mode 100644
+index 0000000000..84254ce240
+--- /dev/null
++++ b/plugins/model-providers/claude-code/claude_client.py
+@@ -0,0 +1,488 @@
++"""ClaudeStreamJsonClient — wraps the `claude` CLI (Claude Code) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++This is the transport for the 鲁班 (Luban = Claude Code CLI) line. Hermes
++spawns `claude --print --input-format stream-json --output-format stream-json`
++as a subprocess, feeds it a single user message, and reads the streamed JSON
++events back. Unlike CopilotACPClient (which speaks ACP JSON-RPC), this client
++speaks Claude Code's own stream-json event protocol:
++
++  - input (one JSON line on stdin):
++      {"type":"user","message":{"role":"user","content":[{"type":"text","text":"<goal>"}]}}
++  - output (JSON lines on stdout):
++      {"type":"system","subtype":"init",...}     # session metadata, ignored
++      {"type":"assistant","message":{...}}        # streamed text fragments, ignored
++      {"type":"result","result":"<final text>","subtype":"success",...}  # TERMINAL
++
++The client waits for the `result` event and returns its `result` field as the
++assistant content. Streaming is emulated (the subprocess runs to completion
++before we emit OpenAI-style chunks) — same pattern CopilotACPClient uses, since
++`claude --print` does not surface incremental OpenAI deltas.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Claude Code has its own
++native toolset (Bash/Read/Edit/...), and delegated goals are self-contained by
++the delegate_task contract. We log this so it is auditable, never silent.
++
++ ponytail: external subprocess transport — the subprocess is one-shot per
++ chat.completions.create() call. A long-running ACP-style persistent session
++ would be the upgrade path if per-call spawn latency becomes a bottleneck.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0  # 30 min — matches delegation.child_timeout ceiling
++
++# Default args for the claude CLI. --dangerously-skip-permissions is NOT here;
++# it is added only when HERMES_CLAUDE_SKIP_PERMS=true (default false = safe).
++_DEFAULT_ARGS = [
++    "--print",
++    "--input-format", "stream-json",
++    "--output-format", "stream-json",
++    "--verbose",
++]
++
++
++def _resolve_command() -> str:
++    """Find the claude CLI binary robustly.
++
++    Tries PATH lookup for claude / claude.exe / claude.bat, then the
++    HERMES_CLAUDE_COMMAND env override. Raises FileNotFoundError if none found.
++    """
++    env_cmd = os.environ.get("HERMES_CLAUDE_COMMAND", "").strip()
++    if env_cmd:
++        resolved = shutil.which(env_cmd) or env_cmd
++        return resolved
++
++    for candidate in ("claude", "claude.exe", "claude.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++
++    raise FileNotFoundError(
++        "Could not find the `claude` CLI on PATH. Install Claude Code, or set "
++        "HERMES_CLAUDE_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build the claude CLI args, honoring the skip-permissions env flag."""
++    args = list(_DEFAULT_ARGS)
++
++    skip_perms = os.environ.get("HERMES_CLAUDE_SKIP_PERMS", "").strip().lower()
++    if skip_perms in ("1", "true", "yes"):
++        args.append("--dangerously-skip-permissions")
++
++    env_args = os.environ.get("HERMES_CLAUDE_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    """Build env for the subprocess — inherit the parent so claude's auth
++    (ANTHROPIC_API_KEY / config) and PATH propagate. Mirrors CopilotACPClient."""
++    env = dict(os.environ)
++    # Ensure HOME is set so claude finds ~/.claude
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt text for claude.
++
++    Claude Code gets ONE user turn per `--print` invocation. We fold the
++    conversation transcript into a single text block. System messages become
++    a leading directive; the last user message is the goal.
++    """
++    system_parts: List[str] = []
++    transcript: List[str] = []
++
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            # OpenAI content-block list — extract text parts
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    if not sections:
++        return ""
++    return "\n\n".join(sections)
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    """Convert a one-shot response into OpenAI-style stream chunks (emulated streaming)."""
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=getattr(message, "reasoning_content", None),
++        reasoning=getattr(message, "reasoning", None),
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(
++        choices=[],
++        model=completion.model,
++        usage=completion.usage,
++    )
++    return [data_chunk, usage_chunk]
++
++
++class _ClaudeChatCompletions:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _ClaudeChatNamespace:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self.completions = _ClaudeChatCompletions(client)
++
++
++class ClaudeStreamJsonClient:
++    """OpenAI-compatible facade over the `claude` CLI stream-json subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "claude-code"
++        self.base_url = base_url or "acp://claude-code"
++        self._default_headers = dict(default_headers or {})
++        # command/args: explicit ctor args > env resolution
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _ClaudeChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++        self._persistent_lock = self._active_process_lock  # alias for backward compat
++
++    def close(self) -> None:
++        """Close one-shot process but KEEP persistent process alive for reuse.
++
++        The persistent claude process (_persistent_proc) is expensive to start
++        (30-40s cold start). We intentionally do NOT kill it here so subsequent
++        delegate_task / dispatch_to_luban calls can reuse it (5-7s warm).
++        The persistent proc auto-recycles after _idle_timeout (default 600s).
++        """
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        # Do NOT close _persistent_proc — it stays alive for reuse
++        # Don't set is_closed=True either — the singleton stays usable
++        # self.is_closed = True  # commented out: we keep the instance alive
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        # Tools are accepted but ignored — Claude Code uses its native toolset.
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "ClaudeStreamJsonClient: %d tools passed but ignored (Claude Code uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        # Normalise timeout (run_agent may pass httpx.Timeout)
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text,
++            tool_calls=[],
++            reasoning=None,
++            reasoning_content=None,
++            reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(
++            choices=[choice],
++            usage=usage,
++            model=model or "claude-code",
++        )
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++
++    def _ensure_persistent_process(self):
++        """Ensure a shared persistent claude process is alive; recycle if idle too long.
++
++        Uses module-level shared process so ALL ClaudeStreamJsonClient instances
++        (including those created by delegate_task child agents and dispatch_to_luban)
++        reuse the same claude process. First call = 30-40s cold start; subsequent
++        calls = 5-7s warm start regardless of which instance initiates the call.
++        """
++        global _shared_persistent_proc, _shared_last_active, _shared_call_count
++        with _shared_persistent_lock:
++            if _shared_persistent_proc and _shared_persistent_proc.poll() is None:
++                if time.monotonic() - _shared_last_active > self._idle_timeout:
++                    logger.debug("claude shared proc idle %.0fs, recycling",
++                                 time.monotonic() - _shared_last_active)
++                    try:
++                        _shared_persistent_proc.terminate()
++                        _shared_persistent_proc.wait(timeout=5)
++                    except Exception:
++                        try:
++                            _shared_persistent_proc.kill()
++                        except Exception:
++                            pass
++                    _shared_persistent_proc = None
++                else:
++                    return _shared_persistent_proc  # still alive, reuse
++
++            # Start fresh shared persistent process
++            try:
++                proc = subprocess.Popen(
++                    [self._command] + self._args,
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                    bufsize=1,
++                    cwd=self._cwd,
++                    env=_build_subprocess_env(),
++                )
++            except FileNotFoundError as exc:
++                raise RuntimeError(
++                    f"Could not start claude CLI command '{self._command}'. "
++                    "Install Claude Code or set HERMES_CLAUDE_COMMAND."
++                ) from exc
++
++            _shared_persistent_proc = proc
++            _shared_last_active = time.monotonic()
++            # Mirror to instance for backward compat (close() etc.)
++            self._persistent_proc = proc
++            logger.info("claude shared persistent proc started (pid=%s)", proc.pid)
++            return proc
++
++    def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds):
++        """Send a prompt to the persistent claude process and read the result."""
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # Start stderr reader thread (daemon, shares stderr_tail list)
++        stderr_tail: List[str] = []
++
++        def _stderr_reader():
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        # Write request (do NOT close stdin — persistent mode)
++        proc.stdin.write(request_line + "\n")
++        proc.stdin.flush()
++        self._last_active = time.monotonic()
++
++        result_text = None
++        deadline = time.monotonic() + timeout_seconds
++        for raw_line in proc.stdout:
++            if time.monotonic() > deadline:
++                logger.warning("claude persistent recv timed out after %.0fs", timeout_seconds)
++                break
++            line = raw_line.strip()
++            if not line:
++                continue
++            try:
++                event = json.loads(line)
++            except Exception:
++                continue
++            etype = event.get("type")
++            if etype == "result":
++                result_text = event.get("result", "")
++                break
++
++        global _shared_last_active, _shared_call_count
++        _shared_last_active = time.monotonic()
++        self._last_active = _shared_last_active
++        _shared_call_count += 1
++        self._call_count = _shared_call_count
++
++        if result_text is not None:
++            logger.info("claude shared call #%d completed (pid=%s)",
++                        _shared_call_count, proc.pid)
++            return result_text
++
++        # Process may have died
++        global _shared_persistent_proc
++        if proc.poll() is not None:
++            logger.warning("claude shared proc exited (code=%s), will restart next call",
++                           proc.poll())
++            with _shared_persistent_lock:
++                _shared_persistent_proc = None
++                self._persistent_proc = None
++
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"claude CLI persistent did not produce result. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn claude CLI, feed the prompt as one stream-json user message,
++        read stdout JSON lines until a `result` event arrives, return its text."""
++        # Build the single user-message JSON line per Claude stream-json protocol
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # P0-1: Use persistent process instead of one-shot subprocess
++        try:
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++        except RuntimeError:
++            # If persistent proc failed, force recycle and retry once
++            global _shared_persistent_proc
++            with _shared_persistent_lock:
++                if _shared_persistent_proc:
++                    try:
++                        _shared_persistent_proc.kill()
++                    except Exception:
++                        pass
++                    _shared_persistent_proc = None
++                    self._persistent_proc = None
++            logger.warning("claude shared proc failed, retrying with fresh process")
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++
++
++# ===== Module-level singleton for persistent claude process reuse =====
++
++_singleton_client: Optional["ClaudeStreamJsonClient"] = None
++_singleton_lock = threading.Lock()
++
++
++def get_shared_client(**kwargs) -> "ClaudeStreamJsonClient":
++    """Get or create a shared ClaudeStreamJsonClient singleton.
++
++    All delegate_task and dispatch_to_luban calls should use this instead of
++    creating a new ClaudeStreamJsonClient() directly. The singleton keeps the
++    persistent claude process alive across calls, avoiding 30-40s cold starts.
++
++    The persistent process auto-recycles after _idle_timeout (default 600s).
++    """
++    global _singleton_client
++    with _singleton_lock:
++        if _singleton_client is None:
++            _singleton_client = ClaudeStreamJsonClient(**kwargs)
++        # Note: we intentionally do NOT check is_closed here because close()
++        # no longer kills the persistent process — it only marks is_closed=True
++        # for one-shot cleanup. The shared persistent proc stays alive.
++            logger.info("Created shared ClaudeStreamJsonClient singleton (pid will start on first use)")
++        return _singleton_client
++
++
++# Module-level shared persistent process — all ClaudeStreamJsonClient instances
++# share the same claude process to avoid 30-40s cold starts on every call.
++_shared_persistent_proc: Optional[subprocess.Popen] = None
++_shared_persistent_lock = threading.Lock()
++_shared_last_active: float = 0.0
++_shared_call_count: int = 0
+diff --git a/plugins/model-providers/claude-code/claude_client.py.bak-daemon-20260731 b/plugins/model-providers/claude-code/claude_client.py.bak-daemon-20260731
+new file mode 100644
+index 0000000000..1b7d233d51
+--- /dev/null
++++ b/plugins/model-providers/claude-code/claude_client.py.bak-daemon-20260731
+@@ -0,0 +1,429 @@
++"""ClaudeStreamJsonClient — wraps the `claude` CLI (Claude Code) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++This is the transport for the 鲁班 (Luban = Claude Code CLI) line. Hermes
++spawns `claude --print --input-format stream-json --output-format stream-json`
++as a subprocess, feeds it a single user message, and reads the streamed JSON
++events back. Unlike CopilotACPClient (which speaks ACP JSON-RPC), this client
++speaks Claude Code's own stream-json event protocol:
++
++  - input (one JSON line on stdin):
++      {"type":"user","message":{"role":"user","content":[{"type":"text","text":"<goal>"}]}}
++  - output (JSON lines on stdout):
++      {"type":"system","subtype":"init",...}     # session metadata, ignored
++      {"type":"assistant","message":{...}}        # streamed text fragments, ignored
++      {"type":"result","result":"<final text>","subtype":"success",...}  # TERMINAL
++
++The client waits for the `result` event and returns its `result` field as the
++assistant content. Streaming is emulated (the subprocess runs to completion
++before we emit OpenAI-style chunks) — same pattern CopilotACPClient uses, since
++`claude --print` does not surface incremental OpenAI deltas.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Claude Code has its own
++native toolset (Bash/Read/Edit/...), and delegated goals are self-contained by
++the delegate_task contract. We log this so it is auditable, never silent.
++
++ ponytail: external subprocess transport — the subprocess is one-shot per
++ chat.completions.create() call. A long-running ACP-style persistent session
++ would be the upgrade path if per-call spawn latency becomes a bottleneck.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0  # 30 min — matches delegation.child_timeout ceiling
++
++# Default args for the claude CLI. --dangerously-skip-permissions is NOT here;
++# it is added only when HERMES_CLAUDE_SKIP_PERMS=true (default false = safe).
++_DEFAULT_ARGS = [
++    "--print",
++    "--input-format", "stream-json",
++    "--output-format", "stream-json",
++    "--verbose",
++]
++
++
++def _resolve_command() -> str:
++    """Find the claude CLI binary robustly.
++
++    Tries PATH lookup for claude / claude.exe / claude.bat, then the
++    HERMES_CLAUDE_COMMAND env override. Raises FileNotFoundError if none found.
++    """
++    env_cmd = os.environ.get("HERMES_CLAUDE_COMMAND", "").strip()
++    if env_cmd:
++        resolved = shutil.which(env_cmd) or env_cmd
++        return resolved
++
++    for candidate in ("claude", "claude.exe", "claude.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++
++    raise FileNotFoundError(
++        "Could not find the `claude` CLI on PATH. Install Claude Code, or set "
++        "HERMES_CLAUDE_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build the claude CLI args, honoring the skip-permissions env flag."""
++    args = list(_DEFAULT_ARGS)
++
++    skip_perms = os.environ.get("HERMES_CLAUDE_SKIP_PERMS", "").strip().lower()
++    if skip_perms in ("1", "true", "yes"):
++        args.append("--dangerously-skip-permissions")
++
++    env_args = os.environ.get("HERMES_CLAUDE_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    """Build env for the subprocess — inherit the parent so claude's auth
++    (ANTHROPIC_API_KEY / config) and PATH propagate. Mirrors CopilotACPClient."""
++    env = dict(os.environ)
++    # Ensure HOME is set so claude finds ~/.claude
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt text for claude.
++
++    Claude Code gets ONE user turn per `--print` invocation. We fold the
++    conversation transcript into a single text block. System messages become
++    a leading directive; the last user message is the goal.
++    """
++    system_parts: List[str] = []
++    transcript: List[str] = []
++
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            # OpenAI content-block list — extract text parts
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    if not sections:
++        return ""
++    return "\n\n".join(sections)
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    """Convert a one-shot response into OpenAI-style stream chunks (emulated streaming)."""
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=getattr(message, "reasoning_content", None),
++        reasoning=getattr(message, "reasoning", None),
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(
++        choices=[],
++        model=completion.model,
++        usage=completion.usage,
++    )
++    return [data_chunk, usage_chunk]
++
++
++class _ClaudeChatCompletions:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _ClaudeChatNamespace:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self.completions = _ClaudeChatCompletions(client)
++
++
++class ClaudeStreamJsonClient:
++    """OpenAI-compatible facade over the `claude` CLI stream-json subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "claude-code"
++        self.base_url = base_url or "acp://claude-code"
++        self._default_headers = dict(default_headers or {})
++        # command/args: explicit ctor args > env resolution
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _ClaudeChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++        self._persistent_lock = self._active_process_lock  # alias for backward compat
++
++    def close(self) -> None:
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        self.is_closed = True
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        # Tools are accepted but ignored — Claude Code uses its native toolset.
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "ClaudeStreamJsonClient: %d tools passed but ignored (Claude Code uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        # Normalise timeout (run_agent may pass httpx.Timeout)
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text,
++            tool_calls=[],
++            reasoning=None,
++            reasoning_content=None,
++            reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(
++            choices=[choice],
++            usage=usage,
++            model=model or "claude-code",
++        )
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++
++    def _ensure_persistent_process(self):
++        """Ensure a persistent claude process is alive; recycle if idle too long."""
++        with self._persistent_lock:
++            if self._persistent_proc and self._persistent_proc.poll() is None:
++                if time.monotonic() - self._last_active > self._idle_timeout:
++                    logger.debug("claude persistent proc idle %.0fs, recycling",
++                                 time.monotonic() - self._last_active)
++                    try:
++                        self._persistent_proc.terminate()
++                        self._persistent_proc.wait(timeout=5)
++                    except Exception:
++                        try:
++                            self._persistent_proc.kill()
++                        except Exception:
++                            pass
++                    self._persistent_proc = None
++                else:
++                    return self._persistent_proc  # still alive
++
++            # Start fresh persistent process
++            try:
++                proc = subprocess.Popen(
++                    [self._command] + self._args,
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                    bufsize=1,
++                    cwd=self._cwd,
++                    env=_build_subprocess_env(),
++                )
++            except FileNotFoundError as exc:
++                raise RuntimeError(
++                    f"Could not start claude CLI command '{self._command}'. "
++                    "Install Claude Code or set HERMES_CLAUDE_COMMAND."
++                ) from exc
++
++            self._persistent_proc = proc
++            self._last_active = time.monotonic()
++            logger.info("claude persistent proc started (pid=%s)", proc.pid)
++            return proc
++
++    def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds):
++        """Send a prompt to the persistent claude process and read the result."""
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # Start stderr reader thread (daemon, shares stderr_tail list)
++        stderr_tail: List[str] = []
++
++        def _stderr_reader():
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        # Write request (do NOT close stdin — persistent mode)
++        proc.stdin.write(request_line + "\n")
++        proc.stdin.flush()
++        self._last_active = time.monotonic()
++
++        result_text = None
++        deadline = time.monotonic() + timeout_seconds
++        for raw_line in proc.stdout:
++            if time.monotonic() > deadline:
++                logger.warning("claude persistent recv timed out after %.0fs", timeout_seconds)
++                break
++            line = raw_line.strip()
++            if not line:
++                continue
++            try:
++                event = json.loads(line)
++            except Exception:
++                continue
++            etype = event.get("type")
++            if etype == "result":
++                result_text = event.get("result", "")
++                break
++
++        self._last_active = time.monotonic()
++        self._call_count += 1
++
++        if result_text is not None:
++            logger.info("claude persistent call #%d completed (pid=%s)",
++                        self._call_count, proc.pid)
++            return result_text
++
++        # Process may have died
++        if proc.poll() is not None:
++            logger.warning("claude persistent proc exited (code=%s), will restart next call",
++                           proc.poll())
++            with self._persistent_lock:
++                self._persistent_proc = None
++
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"claude CLI persistent did not produce result. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn claude CLI, feed the prompt as one stream-json user message,
++        read stdout JSON lines until a `result` event arrives, return its text."""
++        # Build the single user-message JSON line per Claude stream-json protocol
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # P0-1: Use persistent process instead of one-shot subprocess
++        try:
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++        except RuntimeError:
++            # If persistent proc failed, force recycle and retry once
++            with self._persistent_lock:
++                if self._persistent_proc:
++                    try:
++                        self._persistent_proc.kill()
++                    except Exception:
++                        pass
++                    self._persistent_proc = None
++            logger.warning("claude persistent failed, retrying with fresh process")
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
+diff --git a/plugins/model-providers/claude-code/claude_client.py.bak-persistent-lock-20260731 b/plugins/model-providers/claude-code/claude_client.py.bak-persistent-lock-20260731
+new file mode 100644
+index 0000000000..6c805b890a
+--- /dev/null
++++ b/plugins/model-providers/claude-code/claude_client.py.bak-persistent-lock-20260731
+@@ -0,0 +1,428 @@
++"""ClaudeStreamJsonClient — wraps the `claude` CLI (Claude Code) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++This is the transport for the 鲁班 (Luban = Claude Code CLI) line. Hermes
++spawns `claude --print --input-format stream-json --output-format stream-json`
++as a subprocess, feeds it a single user message, and reads the streamed JSON
++events back. Unlike CopilotACPClient (which speaks ACP JSON-RPC), this client
++speaks Claude Code's own stream-json event protocol:
++
++  - input (one JSON line on stdin):
++      {"type":"user","message":{"role":"user","content":[{"type":"text","text":"<goal>"}]}}
++  - output (JSON lines on stdout):
++      {"type":"system","subtype":"init",...}     # session metadata, ignored
++      {"type":"assistant","message":{...}}        # streamed text fragments, ignored
++      {"type":"result","result":"<final text>","subtype":"success",...}  # TERMINAL
++
++The client waits for the `result` event and returns its `result` field as the
++assistant content. Streaming is emulated (the subprocess runs to completion
++before we emit OpenAI-style chunks) — same pattern CopilotACPClient uses, since
++`claude --print` does not surface incremental OpenAI deltas.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Claude Code has its own
++native toolset (Bash/Read/Edit/...), and delegated goals are self-contained by
++the delegate_task contract. We log this so it is auditable, never silent.
++
++ ponytail: external subprocess transport — the subprocess is one-shot per
++ chat.completions.create() call. A long-running ACP-style persistent session
++ would be the upgrade path if per-call spawn latency becomes a bottleneck.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0  # 30 min — matches delegation.child_timeout ceiling
++
++# Default args for the claude CLI. --dangerously-skip-permissions is NOT here;
++# it is added only when HERMES_CLAUDE_SKIP_PERMS=true (default false = safe).
++_DEFAULT_ARGS = [
++    "--print",
++    "--input-format", "stream-json",
++    "--output-format", "stream-json",
++    "--verbose",
++]
++
++
++def _resolve_command() -> str:
++    """Find the claude CLI binary robustly.
++
++    Tries PATH lookup for claude / claude.exe / claude.bat, then the
++    HERMES_CLAUDE_COMMAND env override. Raises FileNotFoundError if none found.
++    """
++    env_cmd = os.environ.get("HERMES_CLAUDE_COMMAND", "").strip()
++    if env_cmd:
++        resolved = shutil.which(env_cmd) or env_cmd
++        return resolved
++
++    for candidate in ("claude", "claude.exe", "claude.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++
++    raise FileNotFoundError(
++        "Could not find the `claude` CLI on PATH. Install Claude Code, or set "
++        "HERMES_CLAUDE_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build the claude CLI args, honoring the skip-permissions env flag."""
++    args = list(_DEFAULT_ARGS)
++
++    skip_perms = os.environ.get("HERMES_CLAUDE_SKIP_PERMS", "").strip().lower()
++    if skip_perms in ("1", "true", "yes"):
++        args.append("--dangerously-skip-permissions")
++
++    env_args = os.environ.get("HERMES_CLAUDE_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    """Build env for the subprocess — inherit the parent so claude's auth
++    (ANTHROPIC_API_KEY / config) and PATH propagate. Mirrors CopilotACPClient."""
++    env = dict(os.environ)
++    # Ensure HOME is set so claude finds ~/.claude
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt text for claude.
++
++    Claude Code gets ONE user turn per `--print` invocation. We fold the
++    conversation transcript into a single text block. System messages become
++    a leading directive; the last user message is the goal.
++    """
++    system_parts: List[str] = []
++    transcript: List[str] = []
++
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            # OpenAI content-block list — extract text parts
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    if not sections:
++        return ""
++    return "\n\n".join(sections)
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    """Convert a one-shot response into OpenAI-style stream chunks (emulated streaming)."""
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=getattr(message, "reasoning_content", None),
++        reasoning=getattr(message, "reasoning", None),
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(
++        choices=[],
++        model=completion.model,
++        usage=completion.usage,
++    )
++    return [data_chunk, usage_chunk]
++
++
++class _ClaudeChatCompletions:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _ClaudeChatNamespace:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self.completions = _ClaudeChatCompletions(client)
++
++
++class ClaudeStreamJsonClient:
++    """OpenAI-compatible facade over the `claude` CLI stream-json subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "claude-code"
++        self.base_url = base_url or "acp://claude-code"
++        self._default_headers = dict(default_headers or {})
++        # command/args: explicit ctor args > env resolution
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _ClaudeChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++
++    def close(self) -> None:
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        self.is_closed = True
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        # Tools are accepted but ignored — Claude Code uses its native toolset.
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "ClaudeStreamJsonClient: %d tools passed but ignored (Claude Code uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        # Normalise timeout (run_agent may pass httpx.Timeout)
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text,
++            tool_calls=[],
++            reasoning=None,
++            reasoning_content=None,
++            reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(
++            choices=[choice],
++            usage=usage,
++            model=model or "claude-code",
++        )
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++
++    def _ensure_persistent_process(self):
++        """Ensure a persistent claude process is alive; recycle if idle too long."""
++        with self._persistent_lock:
++            if self._persistent_proc and self._persistent_proc.poll() is None:
++                if time.monotonic() - self._last_active > self._idle_timeout:
++                    logger.debug("claude persistent proc idle %.0fs, recycling",
++                                 time.monotonic() - self._last_active)
++                    try:
++                        self._persistent_proc.terminate()
++                        self._persistent_proc.wait(timeout=5)
++                    except Exception:
++                        try:
++                            self._persistent_proc.kill()
++                        except Exception:
++                            pass
++                    self._persistent_proc = None
++                else:
++                    return self._persistent_proc  # still alive
++
++            # Start fresh persistent process
++            try:
++                proc = subprocess.Popen(
++                    [self._command] + self._args,
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                    bufsize=1,
++                    cwd=self._cwd,
++                    env=_build_subprocess_env(),
++                )
++            except FileNotFoundError as exc:
++                raise RuntimeError(
++                    f"Could not start claude CLI command '{self._command}'. "
++                    "Install Claude Code or set HERMES_CLAUDE_COMMAND."
++                ) from exc
++
++            self._persistent_proc = proc
++            self._last_active = time.monotonic()
++            logger.info("claude persistent proc started (pid=%s)", proc.pid)
++            return proc
++
++    def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds):
++        """Send a prompt to the persistent claude process and read the result."""
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # Start stderr reader thread (daemon, shares stderr_tail list)
++        stderr_tail: List[str] = []
++
++        def _stderr_reader():
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        # Write request (do NOT close stdin — persistent mode)
++        proc.stdin.write(request_line + "\n")
++        proc.stdin.flush()
++        self._last_active = time.monotonic()
++
++        result_text = None
++        deadline = time.monotonic() + timeout_seconds
++        for raw_line in proc.stdout:
++            if time.monotonic() > deadline:
++                logger.warning("claude persistent recv timed out after %.0fs", timeout_seconds)
++                break
++            line = raw_line.strip()
++            if not line:
++                continue
++            try:
++                event = json.loads(line)
++            except Exception:
++                continue
++            etype = event.get("type")
++            if etype == "result":
++                result_text = event.get("result", "")
++                break
++
++        self._last_active = time.monotonic()
++        self._call_count += 1
++
++        if result_text is not None:
++            logger.info("claude persistent call #%d completed (pid=%s)",
++                        self._call_count, proc.pid)
++            return result_text
++
++        # Process may have died
++        if proc.poll() is not None:
++            logger.warning("claude persistent proc exited (code=%s), will restart next call",
++                           proc.poll())
++            with self._persistent_lock:
++                self._persistent_proc = None
++
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"claude CLI persistent did not produce result. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn claude CLI, feed the prompt as one stream-json user message,
++        read stdout JSON lines until a `result` event arrives, return its text."""
++        # Build the single user-message JSON line per Claude stream-json protocol
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        # P0-1: Use persistent process instead of one-shot subprocess
++        try:
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++        except RuntimeError:
++            # If persistent proc failed, force recycle and retry once
++            with self._persistent_lock:
++                if self._persistent_proc:
++                    try:
++                        self._persistent_proc.kill()
++                    except Exception:
++                        pass
++                    self._persistent_proc = None
++            logger.warning("claude persistent failed, retrying with fresh process")
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
+diff --git a/plugins/model-providers/claude-code/claude_client.py.bak-pre-persistent-20260731 b/plugins/model-providers/claude-code/claude_client.py.bak-pre-persistent-20260731
+new file mode 100644
+index 0000000000..a544eee940
+--- /dev/null
++++ b/plugins/model-providers/claude-code/claude_client.py.bak-pre-persistent-20260731
+@@ -0,0 +1,386 @@
++"""ClaudeStreamJsonClient — wraps the `claude` CLI (Claude Code) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++This is the transport for the 鲁班 (Luban = Claude Code CLI) line. Hermes
++spawns `claude --print --input-format stream-json --output-format stream-json`
++as a subprocess, feeds it a single user message, and reads the streamed JSON
++events back. Unlike CopilotACPClient (which speaks ACP JSON-RPC), this client
++speaks Claude Code's own stream-json event protocol:
++
++  - input (one JSON line on stdin):
++      {"type":"user","message":{"role":"user","content":[{"type":"text","text":"<goal>"}]}}
++  - output (JSON lines on stdout):
++      {"type":"system","subtype":"init",...}     # session metadata, ignored
++      {"type":"assistant","message":{...}}        # streamed text fragments, ignored
++      {"type":"result","result":"<final text>","subtype":"success",...}  # TERMINAL
++
++The client waits for the `result` event and returns its `result` field as the
++assistant content. Streaming is emulated (the subprocess runs to completion
++before we emit OpenAI-style chunks) — same pattern CopilotACPClient uses, since
++`claude --print` does not surface incremental OpenAI deltas.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Claude Code has its own
++native toolset (Bash/Read/Edit/...), and delegated goals are self-contained by
++the delegate_task contract. We log this so it is auditable, never silent.
++
++ ponytail: external subprocess transport — the subprocess is one-shot per
++ chat.completions.create() call. A long-running ACP-style persistent session
++ would be the upgrade path if per-call spawn latency becomes a bottleneck.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0  # 30 min — matches delegation.child_timeout ceiling
++
++# Default args for the claude CLI. --dangerously-skip-permissions is NOT here;
++# it is added only when HERMES_CLAUDE_SKIP_PERMS=true (default false = safe).
++_DEFAULT_ARGS = [
++    "--print",
++    "--input-format", "stream-json",
++    "--output-format", "stream-json",
++    "--verbose",
++]
++
++
++def _resolve_command() -> str:
++    """Find the claude CLI binary robustly.
++
++    Tries PATH lookup for claude / claude.exe / claude.bat, then the
++    HERMES_CLAUDE_COMMAND env override. Raises FileNotFoundError if none found.
++    """
++    env_cmd = os.environ.get("HERMES_CLAUDE_COMMAND", "").strip()
++    if env_cmd:
++        resolved = shutil.which(env_cmd) or env_cmd
++        return resolved
++
++    for candidate in ("claude", "claude.exe", "claude.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++
++    raise FileNotFoundError(
++        "Could not find the `claude` CLI on PATH. Install Claude Code, or set "
++        "HERMES_CLAUDE_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build the claude CLI args, honoring the skip-permissions env flag."""
++    args = list(_DEFAULT_ARGS)
++
++    skip_perms = os.environ.get("HERMES_CLAUDE_SKIP_PERMS", "").strip().lower()
++    if skip_perms in ("1", "true", "yes"):
++        args.append("--dangerously-skip-permissions")
++
++    env_args = os.environ.get("HERMES_CLAUDE_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    """Build env for the subprocess — inherit the parent so claude's auth
++    (ANTHROPIC_API_KEY / config) and PATH propagate. Mirrors CopilotACPClient."""
++    env = dict(os.environ)
++    # Ensure HOME is set so claude finds ~/.claude
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt text for claude.
++
++    Claude Code gets ONE user turn per `--print` invocation. We fold the
++    conversation transcript into a single text block. System messages become
++    a leading directive; the last user message is the goal.
++    """
++    system_parts: List[str] = []
++    transcript: List[str] = []
++
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            # OpenAI content-block list — extract text parts
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    if not sections:
++        return ""
++    return "\n\n".join(sections)
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    """Convert a one-shot response into OpenAI-style stream chunks (emulated streaming)."""
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=getattr(message, "reasoning_content", None),
++        reasoning=getattr(message, "reasoning", None),
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(
++        choices=[],
++        model=completion.model,
++        usage=completion.usage,
++    )
++    return [data_chunk, usage_chunk]
++
++
++class _ClaudeChatCompletions:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _ClaudeChatNamespace:
++    def __init__(self, client: "ClaudeStreamJsonClient"):
++        self.completions = _ClaudeChatCompletions(client)
++
++
++class ClaudeStreamJsonClient:
++    """OpenAI-compatible facade over the `claude` CLI stream-json subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "claude-code"
++        self.base_url = base_url or "acp://claude-code"
++        self._default_headers = dict(default_headers or {})
++        # command/args: explicit ctor args > env resolution
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _ClaudeChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++
++    def close(self) -> None:
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        self.is_closed = True
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        # Tools are accepted but ignored — Claude Code uses its native toolset.
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "ClaudeStreamJsonClient: %d tools passed but ignored (Claude Code uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        # Normalise timeout (run_agent may pass httpx.Timeout)
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text,
++            tool_calls=[],
++            reasoning=None,
++            reasoning_content=None,
++            reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(
++            choices=[choice],
++            usage=usage,
++            model=model or "claude-code",
++        )
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn claude CLI, feed the prompt as one stream-json user message,
++        read stdout JSON lines until a `result` event arrives, return its text."""
++        # Build the single user-message JSON line per Claude stream-json protocol
++        request_line = json.dumps({
++            "type": "user",
++            "message": {
++                "role": "user",
++                "content": [{"type": "text", "text": prompt_text}],
++            },
++        })
++
++        try:
++            proc = subprocess.Popen(
++                [self._command] + self._args,
++                stdin=subprocess.PIPE,
++                stdout=subprocess.PIPE,
++                stderr=subprocess.PIPE,
++                text=True,
++                bufsize=1,
++                cwd=self._cwd,
++                env=_build_subprocess_env(),
++            )
++        except FileNotFoundError as exc:
++            raise RuntimeError(
++                f"Could not start claude CLI command '{self._command}'. "
++                "Install Claude Code or set HERMES_CLAUDE_COMMAND."
++            ) from exc
++
++        if proc.stdin is None or proc.stdout is None:
++            proc.kill()
++            raise RuntimeError("claude subprocess did not expose stdin/stdout pipes.")
++
++        self.is_closed = False
++        with self._active_process_lock:
++            self._active_process = proc
++
++        stderr_tail: List[str] = []
++        result_text: Optional[str] = None
++        last_error: Optional[str] = None
++
++        def _stderr_reader() -> None:
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        try:
++            proc.stdin.write(request_line + "\n")
++            proc.stdin.flush()
++            try:
++                proc.stdin.close()  # signal EOF — claude runs one turn then exits
++            except Exception:
++                pass
++
++            deadline = time.monotonic() + timeout_seconds
++            for raw_line in proc.stdout:
++                line = raw_line.strip()
++                if not line:
++                    continue
++                try:
++                    event = json.loads(line)
++                except Exception:
++                    continue  # non-JSON line, skip
++                etype = event.get("type")
++                if etype == "result":
++                    result_text = event.get("result", "")
++                    if event.get("subtype") not in ("success", None):
++                        last_error = event.get("result", "") or "claude result non-success"
++                    break
++                # system / assistant events are streamed but we only need the terminal result
++        finally:
++            try:
++                if proc.poll() is None:
++                    proc.terminate()
++                    try:
++                        proc.wait(timeout=5)
++                    except Exception:
++                        proc.kill()
++            except Exception:
++                pass
++            with self._active_process_lock:
++                self._active_process = None
++
++        if result_text is not None:
++            return result_text
++        # No result event — surface stderr for diagnosis
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"claude CLI did not produce a result event. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
+diff --git a/plugins/model-providers/claude-code/plugin.yaml b/plugins/model-providers/claude-code/plugin.yaml
+new file mode 100644
+index 0000000000..f539026f5c
+--- /dev/null
++++ b/plugins/model-providers/claude-code/plugin.yaml
+@@ -0,0 +1,5 @@
++name: claude-code-provider
++kind: model-provider
++version: 1.0.0
++description: Claude Code CLI via stream-json subprocess (鲁班 transport)
++author: 鲁班
+diff --git a/plugins/model-providers/claude-code/test_claude_client.py b/plugins/model-providers/claude-code/test_claude_client.py
+new file mode 100644
+index 0000000000..2ba876ba57
+--- /dev/null
++++ b/plugins/model-providers/claude-code/test_claude_client.py
+@@ -0,0 +1,129 @@
++"""Independent unit test for ClaudeStreamJsonClient — does NOT import Hermes.
++Runs outside the Hermes runtime to verify the client + claude CLI subprocess
++contract in isolation. This is the regression baseline for the transport.
++
++Usage:
++    python3 plugins/model-providers/claude-code/test_claude_client.py
++    python3 plugins/model-providers/claude-code/test_claude_client.py --stream
++"""
++
++import subprocess
++import sys
++import os
++
++# Make claude_client.py importable without Hermes on the path
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, HERE)
++
++from claude_client import ClaudeStreamJsonClient  # noqa: E402
++
++
++def test_basic_pong() -> None:
++    """Single-turn: claude replies with exactly PONG, client returns it as content."""
++    client = ClaudeStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="claude-code",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++        )
++        content = completion.choices[0].message.content
++        assert content is not None, "completion.content is None — no result event from claude"
++        assert "PONG" in content, f"expected PONG in content, got: {content!r}"
++        print(f"[PASS] basic_pong: content={content!r}")
++    finally:
++        client.close()
++
++
++def test_streaming_emulated() -> None:
++    """stream=True returns an iterable of OpenAI-style chunks with content."""
++    client = ClaudeStreamJsonClient()
++    try:
++        chunks = client.chat.completions.create(
++            model="claude-code",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++            stream=True,
++        )
++        collected = ""
++        n_chunks = 0
++        for chunk in chunks:
++            n_chunks += 1
++            if chunk.choices:
++                delta = chunk.choices[0].delta
++                if getattr(delta, "content", None):
++                    collected += delta.content
++        assert "PONG" in collected, f"streamed content missing PONG: {collected!r}"
++        assert n_chunks >= 2, f"expected >=2 emulated chunks, got {n_chunks}"
++        print(f"[PASS] streaming: {n_chunks} chunks, content={collected!r}")
++    finally:
++        client.close()
++
++
++def test_tools_ignored_not_error() -> None:
++    """Passing tools does not raise — they are accepted and ignored."""
++    client = ClaudeStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="claude-code",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++            tools=[{"type": "function", "function": {"name": "dummy", "description": "x", "parameters": {}}}],
++        )
++        assert "PONG" in (completion.choices[0].message.content or ""), "tools path lost PONG"
++        print(f"[PASS] tools_ignored: completion returned despite tools arg")
++    finally:
++        client.close()
++
++
++def test_multi_message_transcript() -> None:
++    """Multi-message transcript folds into one prompt; system + user both honored."""
++    client = ClaudeStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="claude-code",
++            messages=[
++                {"role": "system", "content": "You are a test echo. Always reply with exactly the word PONG."},
++                {"role": "user", "content": "What is 2+2? Reply per the system instruction."},
++            ],
++        )
++        content = completion.choices[0].message.content or ""
++        assert "PONG" in content, f"system instruction not honored, got: {content!r}"
++        print(f"[PASS] multi_message: system+user folded, content={content!r}")
++    finally:
++        client.close()
++
++
++def _claude_available() -> bool:
++    """Check claude CLI is on PATH before running subprocess tests."""
++    try:
++        subprocess.run(["claude", "--version"], capture_output=True, timeout=15, check=False)
++        return True
++    except (FileNotFoundError, subprocess.TimeoutExpired):
++        return False
++
++
++def main() -> int:
++    if not _claude_available():
++        print("[SKIP] claude CLI not on PATH — cannot run subprocess tests", file=sys.stderr)
++        return 77  # skipped
++
++    failures = 0
++    run_stream = "--stream" in sys.argv
++    tests = [test_basic_pong, test_tools_ignored_not_error, test_multi_message_transcript]
++    if run_stream:
++        tests.insert(1, test_streaming_emulated)
++
++    for test in tests:
++        try:
++            test()
++        except Exception as exc:
++            failures += 1
++            print(f"[FAIL] {test.__name__}: {exc!r}", file=sys.stderr)
++
++    if failures:
++        print(f"\n[RESULT] {failures} test(s) failed", file=sys.stderr)
++        return 1
++    print(f"\n[RESULT] all {len(tests)} test(s) passed")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/plugins/model-providers/mogong/__init__.py b/plugins/model-providers/mogong/__init__.py
+new file mode 100644
+index 0000000000..f0d9ad587f
+--- /dev/null
++++ b/plugins/model-providers/mogong/__init__.py
+@@ -0,0 +1,37 @@
++"""Mogong (Codex CLI) provider profile (墨工 transport).
++
++Registers the `mogong` provider via the model-provider plugin mechanism.
++Symmetric to the `luban` provider: external subprocess transport speaking
++Codex's exec JSONL protocol. The CodexStreamJsonClient lives in this package;
++client construction is selected in auxiliary_client.py / agent_runtime_helpers.py
++by the provider name.
++"""
++
++from providers import register_provider
++from providers.base import ProviderProfile
++
++
++class MogongProfile(ProviderProfile):
++    """Codex CLI — external process, no REST models endpoint."""
++
++    def fetch_models(
++        self,
++        *,
++        api_key: str | None = None,
++        base_url: str | None = None,
++        timeout: float = 8.0,
++    ) -> list[str] | None:
++        return None
++
++
++# ponytail: 主名 "mogong" — 避开任何已注册 alias 冲突。
++mogong = MogongProfile(
++    name="mogong",
++    aliases=("codex-cli", "mogong-cli"),
++    api_mode="chat_completions",
++    env_vars=(),  # auth from ~/.codex/auth.json
++    base_url="acp://codex",
++    auth_type="external_process",
++)
++
++register_provider(mogong)
+diff --git a/plugins/model-providers/mogong/codex_client.py b/plugins/model-providers/mogong/codex_client.py
+new file mode 100644
+index 0000000000..2d8b3ca817
+--- /dev/null
++++ b/plugins/model-providers/mogong/codex_client.py
+@@ -0,0 +1,396 @@
++"""CodexStreamJsonClient — wraps the `codex` CLI (墨工 = Codex CLI) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++Symmetric to ClaudeStreamJsonClient (鲁班), but speaks Codex's exec JSONL
++protocol — simpler than Claude's stream-json:
++
++  - input: prompt text on stdin (one shot)
++  - output (JSONL on stdout):
++      {"type":"thread.started",...}                  # ignored
++      {"type":"turn.started"}                        # ignored
++      {"type":"item.completed","item":{"type":"agent_message","text":"<final>"}}  # TERMINAL text
++      {"type":"turn.completed","usage":{...}}        # usage
++
++Invocation: `codex exec --json --skip-git-repo-check -` (reads prompt from stdin).
++Auth comes from ~/.codex/auth.json (OPENAI_API key) — no Hermes-side creds needed.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Codex has its own native
++toolset. Delegated goals are self-contained by the delegate_task contract.
++
++ ponytail: external subprocess transport, one-shot per create() call. Same
++ emulated-streaming pattern as ClaudeStreamJsonClient. Upgrade path: a
++ persistent codex exec-server session if per-call spawn latency matters.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0
++
++# Default args for `codex exec`. --dangerously-bypass-approvals-and-sandbox is
++# NOT here; added only when HERMES_CODEX_BYPASS=true (default false = safe).
++_DEFAULT_ARGS = ["exec", "--json", "--skip-git-repo-check", "-"]
++
++
++def _resolve_command() -> str:
++    """Find the codex CLI binary robustly."""
++    env_cmd = os.environ.get("HERMES_CODEX_COMMAND", "").strip()
++    if env_cmd:
++        return shutil.which(env_cmd) or env_cmd
++    for candidate in ("codex", "codex.exe", "codex.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++    raise FileNotFoundError(
++        "Could not find the `codex` CLI on PATH. Install Codex CLI, or set "
++        "HERMES_CODEX_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build codex exec args, honoring the bypass env flag."""
++    args = list(_DEFAULT_ARGS)
++    bypass = os.environ.get("HERMES_CODEX_BYPASS", "").strip().lower()
++    if bypass in ("1", "true", "yes"):
++        args.append("--dangerously-bypass-approvals-and-sandbox")
++    env_args = os.environ.get("HERMES_CODEX_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    env = dict(os.environ)
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt for codex exec."""
++    system_parts: List[str] = []
++    transcript: List[str] = []
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    return "\n\n".join(sections) if sections else ""
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=None,
++        reasoning=None,
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(choices=[], model=completion.model, usage=completion.usage)
++    return [data_chunk, usage_chunk]
++
++
++class _CodexChatCompletions:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _CodexChatNamespace:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self.completions = _CodexChatCompletions(client)
++
++
++class CodexStreamJsonClient:
++    """OpenAI-compatible facade over the `codex` CLI exec JSONL subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "mogong"
++        self.base_url = base_url or "acp://codex"
++        self._default_headers = dict(default_headers or {})
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _CodexChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++        # Persistent process attributes (shared across instances via module globals)
++        self._persistent_proc = None
++        self._last_active = 0.0
++        self._call_count = 0
++        self._idle_timeout = float(os.environ.get("CODEX_IDLE_TIMEOUT", "600"))
++        self._persistent_lock = self._active_process_lock  # alias
++
++    def close(self) -> None:
++        """Close one-shot process but KEEP persistent process alive for reuse."""
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        # Do NOT close _persistent_proc — stays alive for reuse
++        # self.is_closed = True  # keep instance usable
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "CodexStreamJsonClient: %d tools passed but ignored (Codex uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text, tool_calls=[], reasoning=None,
++            reasoning_content=None, reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(choices=[choice], usage=usage, model=model or "mogong")
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++
++    def _ensure_persistent_process(self):
++        """Ensure a shared persistent codex process is alive; recycle if idle."""
++        global _shared_persistent_proc, _shared_last_active, _shared_call_count
++        with _shared_persistent_lock:
++            if _shared_persistent_proc and _shared_persistent_proc.poll() is None:
++                if time.monotonic() - _shared_last_active > self._idle_timeout:
++                    logger.debug("codex shared proc idle %.0fs, recycling",
++                                 time.monotonic() - _shared_last_active)
++                    try:
++                        _shared_persistent_proc.terminate()
++                        _shared_persistent_proc.wait(timeout=5)
++                    except Exception:
++                        try:
++                            _shared_persistent_proc.kill()
++                        except Exception:
++                            pass
++                    _shared_persistent_proc = None
++                else:
++                    return _shared_persistent_proc
++
++            try:
++                proc = subprocess.Popen(
++                    [self._command] + self._args,
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                    bufsize=1,
++                    cwd=self._cwd,
++                    env=_build_subprocess_env(),
++                )
++            except FileNotFoundError as exc:
++                raise RuntimeError(
++                    f"Could not start codex CLI command '{self._command}'. "
++                    "Install Codex CLI or set HERMES_CODEX_COMMAND."
++                ) from exc
++
++            _shared_persistent_proc = proc
++            _shared_last_active = time.monotonic()
++            self._persistent_proc = proc
++            logger.info("codex shared persistent proc started (pid=%s)", proc.pid)
++            return proc
++
++    def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds):
++        """Send a prompt to the persistent codex process and read the result."""
++        stderr_tail: List[str] = []
++
++        def _stderr_reader():
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        proc.stdin.write(prompt_text + "\n")
++        proc.stdin.flush()
++        self._last_active = time.monotonic()
++
++        result_text = None
++        deadline = time.monotonic() + timeout_seconds
++        for raw_line in proc.stdout:
++            if time.monotonic() > deadline:
++                break
++            line = raw_line.strip()
++            if not line:
++                continue
++            try:
++                event = json.loads(line)
++            except Exception:
++                continue
++            etype = event.get("type")
++            if etype == "item.completed":
++                item = event.get("item") or {}
++                if item.get("type") == "agent_message":
++                    result_text = item.get("text", "")
++                    break
++
++        global _shared_last_active, _shared_call_count
++        _shared_last_active = time.monotonic()
++        self._last_active = _shared_last_active
++        _shared_call_count += 1
++        self._call_count = _shared_call_count
++
++        if result_text is not None:
++            logger.info("codex shared call #%d completed (pid=%s)",
++                        _shared_call_count, proc.pid)
++            return result_text
++
++        global _shared_persistent_proc
++        if proc.poll() is not None:
++            with _shared_persistent_lock:
++                _shared_persistent_proc = None
++                self._persistent_proc = None
++
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"codex CLI persistent did not produce agent_message. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn codex exec, feed prompt on stdin, read JSONL until item.completed."""
++        # P0-1: Use persistent process instead of one-shot subprocess
++        try:
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++        except RuntimeError:
++            global _shared_persistent_proc
++            with _shared_persistent_lock:
++                if _shared_persistent_proc:
++                    try:
++                        _shared_persistent_proc.kill()
++                    except Exception:
++                        pass
++                    _shared_persistent_proc = None
++                    self._persistent_proc = None
++            logger.warning("codex shared proc failed, retrying with fresh process")
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++
++# ===== Module-level shared persistent process for codex reuse =====
++
++_shared_persistent_proc: Optional[subprocess.Popen] = None
++_shared_persistent_lock = threading.Lock()
++_shared_last_active: float = 0.0
++_shared_call_count: int = 0
++
++_singleton_client: Optional["CodexStreamJsonClient"] = None
++_singleton_lock = threading.Lock()
++
++
++def get_shared_client(**kwargs) -> "CodexStreamJsonClient":
++    """Get or create a shared CodexStreamJsonClient singleton.
++
++    All delegate_task calls reuse the same codex process, avoiding 40-50s
++    cold starts on every call. The persistent process auto-recycles after
++    _idle_timeout (default 600s).
++    """
++    global _singleton_client
++    with _singleton_lock:
++        if _singleton_client is None:
++            _singleton_client = CodexStreamJsonClient(**kwargs)
++            logger.info("Created shared CodexStreamJsonClient singleton")
++        return _singleton_client
+diff --git a/plugins/model-providers/mogong/codex_client.py.bak-daemon-20260731 b/plugins/model-providers/mogong/codex_client.py.bak-daemon-20260731
+new file mode 100644
+index 0000000000..77737df4a3
+--- /dev/null
++++ b/plugins/model-providers/mogong/codex_client.py.bak-daemon-20260731
+@@ -0,0 +1,352 @@
++"""CodexStreamJsonClient — wraps the `codex` CLI (墨工 = Codex CLI) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++Symmetric to ClaudeStreamJsonClient (鲁班), but speaks Codex's exec JSONL
++protocol — simpler than Claude's stream-json:
++
++  - input: prompt text on stdin (one shot)
++  - output (JSONL on stdout):
++      {"type":"thread.started",...}                  # ignored
++      {"type":"turn.started"}                        # ignored
++      {"type":"item.completed","item":{"type":"agent_message","text":"<final>"}}  # TERMINAL text
++      {"type":"turn.completed","usage":{...}}        # usage
++
++Invocation: `codex exec --json --skip-git-repo-check -` (reads prompt from stdin).
++Auth comes from ~/.codex/auth.json (OPENAI_API key) — no Hermes-side creds needed.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Codex has its own native
++toolset. Delegated goals are self-contained by the delegate_task contract.
++
++ ponytail: external subprocess transport, one-shot per create() call. Same
++ emulated-streaming pattern as ClaudeStreamJsonClient. Upgrade path: a
++ persistent codex exec-server session if per-call spawn latency matters.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0
++
++# Default args for `codex exec`. --dangerously-bypass-approvals-and-sandbox is
++# NOT here; added only when HERMES_CODEX_BYPASS=true (default false = safe).
++_DEFAULT_ARGS = ["exec", "--json", "--skip-git-repo-check", "-"]
++
++
++def _resolve_command() -> str:
++    """Find the codex CLI binary robustly."""
++    env_cmd = os.environ.get("HERMES_CODEX_COMMAND", "").strip()
++    if env_cmd:
++        return shutil.which(env_cmd) or env_cmd
++    for candidate in ("codex", "codex.exe", "codex.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++    raise FileNotFoundError(
++        "Could not find the `codex` CLI on PATH. Install Codex CLI, or set "
++        "HERMES_CODEX_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build codex exec args, honoring the bypass env flag."""
++    args = list(_DEFAULT_ARGS)
++    bypass = os.environ.get("HERMES_CODEX_BYPASS", "").strip().lower()
++    if bypass in ("1", "true", "yes"):
++        args.append("--dangerously-bypass-approvals-and-sandbox")
++    env_args = os.environ.get("HERMES_CODEX_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    env = dict(os.environ)
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt for codex exec."""
++    system_parts: List[str] = []
++    transcript: List[str] = []
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    return "\n\n".join(sections) if sections else ""
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=None,
++        reasoning=None,
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(choices=[], model=completion.model, usage=completion.usage)
++    return [data_chunk, usage_chunk]
++
++
++class _CodexChatCompletions:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _CodexChatNamespace:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self.completions = _CodexChatCompletions(client)
++
++
++class CodexStreamJsonClient:
++    """OpenAI-compatible facade over the `codex` CLI exec JSONL subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "mogong"
++        self.base_url = base_url or "acp://codex"
++        self._default_headers = dict(default_headers or {})
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _CodexChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++
++    def close(self) -> None:
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        self.is_closed = True
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "CodexStreamJsonClient: %d tools passed but ignored (Codex uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text, tool_calls=[], reasoning=None,
++            reasoning_content=None, reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(choices=[choice], usage=usage, model=model or "mogong")
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++
++    def _ensure_persistent_process(self):
++        """Ensure a persistent codex process is alive; recycle if idle too long."""
++        with self._persistent_lock:
++            if self._persistent_proc and self._persistent_proc.poll() is None:
++                if time.monotonic() - self._last_active > self._idle_timeout:
++                    try:
++                        self._persistent_proc.terminate()
++                        self._persistent_proc.wait(timeout=5)
++                    except Exception:
++                        try:
++                            self._persistent_proc.kill()
++                        except Exception:
++                            pass
++                    self._persistent_proc = None
++                else:
++                    return self._persistent_proc
++
++            try:
++                proc = subprocess.Popen(
++                    [self._command] + self._args,
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                    bufsize=1,
++                    cwd=self._cwd,
++                    env=_build_subprocess_env(),
++                )
++            except FileNotFoundError as exc:
++                raise RuntimeError(
++                    f"Could not start codex CLI command '{self._command}'. "
++                    "Install Codex CLI or set HERMES_CODEX_COMMAND."
++                ) from exc
++
++            self._persistent_proc = proc
++            self._last_active = time.monotonic()
++            logger.info("codex persistent proc started (pid=%s)", proc.pid)
++            return proc
++
++    def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds):
++        """Send a prompt to the persistent codex process and read the result."""
++        stderr_tail: List[str] = []
++
++        def _stderr_reader():
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        proc.stdin.write(prompt_text + "\n")
++        proc.stdin.flush()
++        self._last_active = time.monotonic()
++
++        result_text = None
++        deadline = time.monotonic() + timeout_seconds
++        for raw_line in proc.stdout:
++            if time.monotonic() > deadline:
++                break
++            line = raw_line.strip()
++            if not line:
++                continue
++            try:
++                event = json.loads(line)
++            except Exception:
++                continue
++            etype = event.get("type")
++            if etype == "item.completed":
++                item = event.get("item") or {}
++                if item.get("type") == "agent_message":
++                    result_text = item.get("text", "")
++                    break
++
++        self._last_active = time.monotonic()
++        self._call_count += 1
++
++        if result_text is not None:
++            logger.info("codex persistent call #%d completed (pid=%s)",
++                        self._call_count, proc.pid)
++            return result_text
++
++        if proc.poll() is not None:
++            with self._persistent_lock:
++                self._persistent_proc = None
++
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"codex CLI persistent did not produce agent_message. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn codex exec, feed prompt on stdin, read JSONL until item.completed."""
++        # P0-1: Use persistent process instead of one-shot subprocess
++        try:
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
++        except RuntimeError:
++            with self._persistent_lock:
++                if self._persistent_proc:
++                    try:
++                        self._persistent_proc.kill()
++                    except Exception:
++                        pass
++                    self._persistent_proc = None
++            logger.warning("codex persistent failed, retrying with fresh process")
++            proc = self._ensure_persistent_process()
++            return self._persistent_send_and_recv(proc, prompt_text, timeout_seconds)
+diff --git a/plugins/model-providers/mogong/codex_client.py.bak-pre-persistent-20260731 b/plugins/model-providers/mogong/codex_client.py.bak-pre-persistent-20260731
+new file mode 100644
+index 0000000000..fa9130add9
+--- /dev/null
++++ b/plugins/model-providers/mogong/codex_client.py.bak-pre-persistent-20260731
+@@ -0,0 +1,326 @@
++"""CodexStreamJsonClient — wraps the `codex` CLI (墨工 = Codex CLI) as an
++OpenAI-compatible chat.completions facade for Hermes delegation.
++
++Symmetric to ClaudeStreamJsonClient (鲁班), but speaks Codex's exec JSONL
++protocol — simpler than Claude's stream-json:
++
++  - input: prompt text on stdin (one shot)
++  - output (JSONL on stdout):
++      {"type":"thread.started",...}                  # ignored
++      {"type":"turn.started"}                        # ignored
++      {"type":"item.completed","item":{"type":"agent_message","text":"<final>"}}  # TERMINAL text
++      {"type":"turn.completed","usage":{...}}        # usage
++
++Invocation: `codex exec --json --skip-git-repo-check -` (reads prompt from stdin).
++Auth comes from ~/.codex/auth.json (OPENAI_API key) — no Hermes-side creds needed.
++
++Tools passed by run_agent are ACCEPTED BUT IGNORED: Codex has its own native
++toolset. Delegated goals are self-contained by the delegate_task contract.
++
++ ponytail: external subprocess transport, one-shot per create() call. Same
++ emulated-streaming pattern as ClaudeStreamJsonClient. Upgrade path: a
++ persistent codex exec-server session if per-call spawn latency matters.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import os
++import shlex
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any, List, Optional
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_TIMEOUT_SECONDS = 1800.0
++
++# Default args for `codex exec`. --dangerously-bypass-approvals-and-sandbox is
++# NOT here; added only when HERMES_CODEX_BYPASS=true (default false = safe).
++_DEFAULT_ARGS = ["exec", "--json", "--skip-git-repo-check", "-"]
++
++
++def _resolve_command() -> str:
++    """Find the codex CLI binary robustly."""
++    env_cmd = os.environ.get("HERMES_CODEX_COMMAND", "").strip()
++    if env_cmd:
++        return shutil.which(env_cmd) or env_cmd
++    for candidate in ("codex", "codex.exe", "codex.bat"):
++        resolved = shutil.which(candidate)
++        if resolved:
++            return resolved
++    raise FileNotFoundError(
++        "Could not find the `codex` CLI on PATH. Install Codex CLI, or set "
++        "HERMES_CODEX_COMMAND to the binary path."
++    )
++
++
++def _resolve_args() -> List[str]:
++    """Build codex exec args, honoring the bypass env flag."""
++    args = list(_DEFAULT_ARGS)
++    bypass = os.environ.get("HERMES_CODEX_BYPASS", "").strip().lower()
++    if bypass in ("1", "true", "yes"):
++        args.append("--dangerously-bypass-approvals-and-sandbox")
++    env_args = os.environ.get("HERMES_CODEX_ARGS", "").strip()
++    if env_args:
++        args.extend(shlex.split(env_args))
++    return args
++
++
++def _build_subprocess_env() -> dict:
++    env = dict(os.environ)
++    env.setdefault("HOME", str(Path.home()))
++    return env
++
++
++def _format_messages_as_prompt(messages: List[dict]) -> str:
++    """Flatten OpenAI-style messages into a single prompt for codex exec."""
++    system_parts: List[str] = []
++    transcript: List[str] = []
++    for message in messages:
++        if not isinstance(message, dict):
++            continue
++        role = str(message.get("role") or "user").strip().lower()
++        content = message.get("content")
++        if isinstance(content, list):
++            text_parts = []
++            for block in content:
++                if isinstance(block, dict) and block.get("type") == "text":
++                    text_parts.append(str(block.get("text", "")))
++                elif isinstance(block, str):
++                    text_parts.append(block)
++            rendered = "\n".join(p for p in text_parts if p)
++        elif isinstance(content, str):
++            rendered = content
++        else:
++            continue
++        if not rendered.strip():
++            continue
++        if role == "system":
++            system_parts.append(rendered)
++        else:
++            label = {"user": "User", "assistant": "Assistant", "tool": "Tool"}.get(role, role.title())
++            transcript.append(f"{label}:\n{rendered}")
++    sections: List[str] = []
++    if system_parts:
++        sections.append("System instructions:\n" + "\n\n".join(system_parts))
++    if transcript:
++        sections.append("Conversation transcript:\n\n" + "\n\n".join(transcript))
++    return "\n\n".join(sections) if sections else ""
++
++
++def _completion_to_stream_chunks(completion: SimpleNamespace) -> List[SimpleNamespace]:
++    choice = completion.choices[0]
++    message = choice.message
++    delta = SimpleNamespace(
++        role="assistant",
++        content=message.content or None,
++        tool_calls=None,
++        reasoning_content=None,
++        reasoning=None,
++    )
++    data_chunk = SimpleNamespace(
++        choices=[SimpleNamespace(index=0, delta=delta, finish_reason=choice.finish_reason)],
++        model=completion.model,
++        usage=None,
++    )
++    usage_chunk = SimpleNamespace(choices=[], model=completion.model, usage=completion.usage)
++    return [data_chunk, usage_chunk]
++
++
++class _CodexChatCompletions:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self._client = client
++
++    def create(self, **kwargs: Any) -> Any:
++        return self._client._create_chat_completion(**kwargs)
++
++
++class _CodexChatNamespace:
++    def __init__(self, client: "CodexStreamJsonClient"):
++        self.completions = _CodexChatCompletions(client)
++
++
++class CodexStreamJsonClient:
++    """OpenAI-compatible facade over the `codex` CLI exec JSONL subprocess."""
++
++    def __init__(
++        self,
++        *,
++        api_key: Optional[str] = None,
++        base_url: Optional[str] = None,
++        default_headers: Optional[dict] = None,
++        command: Optional[str] = None,
++        args: Optional[List[str]] = None,
++        acp_command: Optional[str] = None,
++        acp_args: Optional[List[str]] = None,
++        acp_cwd: Optional[str] = None,
++        **_: Any,
++    ):
++        self.api_key = api_key or "mogong"
++        self.base_url = base_url or "acp://codex"
++        self._default_headers = dict(default_headers or {})
++        self._command = command or acp_command or _resolve_command()
++        self._args = list(args or acp_args or _resolve_args())
++        self._cwd = str(Path(acp_cwd or os.getcwd()).resolve())
++        self.chat = _CodexChatNamespace(self)
++        self.is_closed = False
++        self._active_process: Optional[subprocess.Popen] = None
++        self._active_process_lock = threading.Lock()
++
++    def close(self) -> None:
++        proc: Optional[subprocess.Popen]
++        with self._active_process_lock:
++            proc = self._active_process
++            self._active_process = None
++        self.is_closed = True
++        if proc is None:
++            return
++        try:
++            proc.terminate()
++            proc.wait(timeout=2)
++        except Exception:
++            try:
++                proc.kill()
++            except Exception:
++                pass
++
++    def _create_chat_completion(
++        self,
++        *,
++        model: Optional[str] = None,
++        messages: Optional[List[dict]] = None,
++        timeout: Optional[float] = None,
++        tools: Optional[List[dict]] = None,
++        tool_choice: Any = None,
++        stream: bool = False,
++        **_: Any,
++    ) -> Any:
++        if isinstance(tools, list) and tools:
++            logger.info(
++                "CodexStreamJsonClient: %d tools passed but ignored (Codex uses native tools). "
++                "Delegated goal must be self-contained.",
++                len(tools),
++            )
++
++        prompt_text = _format_messages_as_prompt(messages or [])
++        if not prompt_text.strip():
++            prompt_text = "(empty prompt)"
++
++        if timeout is None:
++            effective_timeout = _DEFAULT_TIMEOUT_SECONDS
++        elif isinstance(timeout, (int, float)):
++            effective_timeout = float(timeout)
++        else:
++            candidates = [getattr(timeout, attr, None) for attr in ("read", "write", "connect", "pool", "timeout")]
++            numeric = [float(v) for v in candidates if isinstance(v, (int, float))]
++            effective_timeout = max(numeric) if numeric else _DEFAULT_TIMEOUT_SECONDS
++
++        result_text = self._run_prompt(prompt_text, timeout_seconds=effective_timeout)
++
++        usage = SimpleNamespace(
++            prompt_tokens=0,
++            completion_tokens=0,
++            total_tokens=0,
++            prompt_tokens_details=SimpleNamespace(cached_tokens=0),
++        )
++        assistant_message = SimpleNamespace(
++            content=result_text, tool_calls=[], reasoning=None,
++            reasoning_content=None, reasoning_details=None,
++        )
++        choice = SimpleNamespace(message=assistant_message, finish_reason="stop")
++        completion = SimpleNamespace(choices=[choice], usage=usage, model=model or "mogong")
++        if stream:
++            return _completion_to_stream_chunks(completion)
++        return completion
++
++    def _run_prompt(self, prompt_text: str, *, timeout_seconds: float) -> str:
++        """Spawn codex exec, feed prompt on stdin, read JSONL until item.completed."""
++        try:
++            proc = subprocess.Popen(
++                [self._command] + self._args,
++                stdin=subprocess.PIPE,
++                stdout=subprocess.PIPE,
++                stderr=subprocess.PIPE,
++                text=True,
++                bufsize=1,
++                cwd=self._cwd,
++                env=_build_subprocess_env(),
++            )
++        except FileNotFoundError as exc:
++            raise RuntimeError(
++                f"Could not start codex CLI command '{self._command}'. "
++                "Install Codex CLI or set HERMES_CODEX_COMMAND."
++            ) from exc
++
++        if proc.stdin is None or proc.stdout is None:
++            proc.kill()
++            raise RuntimeError("codex subprocess did not expose stdin/stdout pipes.")
++
++        self.is_closed = False
++        with self._active_process_lock:
++            self._active_process = proc
++
++        stderr_tail: List[str] = []
++        result_text: Optional[str] = None
++
++        def _stderr_reader() -> None:
++            if proc.stderr is None:
++                return
++            for line in proc.stderr:
++                stderr_tail.append(line.rstrip("\n"))
++
++        err_thread = threading.Thread(target=_stderr_reader, daemon=True)
++        err_thread.start()
++
++        try:
++            proc.stdin.write(prompt_text + "\n")
++            proc.stdin.flush()
++            try:
++                proc.stdin.close()
++            except Exception:
++                pass
++
++            deadline = time.monotonic() + timeout_seconds
++            for raw_line in proc.stdout:
++                if time.monotonic() > deadline:
++                    break
++                line = raw_line.strip()
++                if not line:
++                    continue
++                try:
++                    event = json.loads(line)
++                except Exception:
++                    continue
++                etype = event.get("type")
++                if etype == "item.completed":
++                    item = event.get("item") or {}
++                    if item.get("type") == "agent_message":
++                        result_text = item.get("text", "")
++                        break
++                # thread.started / turn.started / turn.completed — ignored
++        finally:
++            try:
++                if proc.poll() is None:
++                    proc.terminate()
++                    try:
++                        proc.wait(timeout=5)
++                    except Exception:
++                        proc.kill()
++            except Exception:
++                pass
++            with self._active_process_lock:
++                self._active_process = None
++
++        if result_text is not None:
++            return result_text
++        stderr_excerpt = "\n".join(stderr_tail[-15:])
++        raise RuntimeError(
++            f"codex CLI did not produce an agent_message item. "
++            f"exit_code={proc.poll()} stderr_tail:\n{stderr_excerpt}"
++        )
+diff --git a/plugins/model-providers/mogong/plugin.yaml b/plugins/model-providers/mogong/plugin.yaml
+new file mode 100644
+index 0000000000..8fbfda1cf4
+--- /dev/null
++++ b/plugins/model-providers/mogong/plugin.yaml
+@@ -0,0 +1,5 @@
++name: mogong-provider
++kind: model-provider
++version: 1.0.0
++description: Codex CLI via exec --json subprocess (墨工 transport)
++author: 鲁班
+diff --git a/plugins/model-providers/mogong/test_codex_client.py b/plugins/model-providers/mogong/test_codex_client.py
+new file mode 100644
+index 0000000000..5517beefb1
+--- /dev/null
++++ b/plugins/model-providers/mogong/test_codex_client.py
+@@ -0,0 +1,113 @@
++"""Independent unit test for CodexStreamJsonClient — does NOT import Hermes."""
++
++import subprocess
++import sys
++import os
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, HERE)
++
++from codex_client import CodexStreamJsonClient  # noqa: E402
++
++
++def test_basic_pong() -> None:
++    client = CodexStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="mogong",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++        )
++        content = completion.choices[0].message.content
++        assert content is not None, "completion.content is None"
++        assert "PONG" in content, f"expected PONG, got: {content!r}"
++        print(f"[PASS] basic_pong: content={content!r}")
++    finally:
++        client.close()
++
++
++def test_streaming_emulated() -> None:
++    client = CodexStreamJsonClient()
++    try:
++        chunks = client.chat.completions.create(
++            model="mogong",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++            stream=True,
++        )
++        collected = ""
++        n = 0
++        for chunk in chunks:
++            n += 1
++            if chunk.choices:
++                delta = chunk.choices[0].delta
++                if getattr(delta, "content", None):
++                    collected += delta.content
++        assert "PONG" in collected, f"stream missing PONG: {collected!r}"
++        assert n >= 2, f"expected >=2 chunks, got {n}"
++        print(f"[PASS] streaming: {n} chunks, content={collected!r}")
++    finally:
++        client.close()
++
++
++def test_tools_ignored() -> None:
++    client = CodexStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="mogong",
++            messages=[{"role": "user", "content": "Reply with exactly the word PONG and nothing else."}],
++            tools=[{"type": "function", "function": {"name": "x", "description": "y", "parameters": {}}}],
++        )
++        assert "PONG" in (completion.choices[0].message.content or "")
++        print(f"[PASS] tools_ignored")
++    finally:
++        client.close()
++
++
++def test_multi_message() -> None:
++    client = CodexStreamJsonClient()
++    try:
++        completion = client.chat.completions.create(
++            model="mogong",
++            messages=[
++                {"role": "system", "content": "You are a test echo. Always reply with exactly the word PONG."},
++                {"role": "user", "content": "What is 2+2? Follow the system instruction."},
++            ],
++        )
++        content = completion.choices[0].message.content or ""
++        assert "PONG" in content, f"system not honored: {content!r}"
++        print(f"[PASS] multi_message: content={content!r}")
++    finally:
++        client.close()
++
++
++def _codex_available() -> bool:
++    try:
++        subprocess.run(["codex", "--version"], capture_output=True, timeout=15, check=False)
++        return True
++    except (FileNotFoundError, subprocess.TimeoutExpired):
++        return False
++
++
++def main() -> int:
++    if not _codex_available():
++        print("[SKIP] codex CLI not on PATH", file=sys.stderr)
++        return 77
++    run_stream = "--stream" in sys.argv
++    tests = [test_basic_pong, test_tools_ignored, test_multi_message]
++    if run_stream:
++        tests.insert(1, test_streaming_emulated)
++    failures = 0
++    for t in tests:
++        try:
++            t()
++        except Exception as exc:
++            failures += 1
++            print(f"[FAIL] {t.__name__}: {exc!r}", file=sys.stderr)
++    if failures:
++        print(f"\n[RESULT] {failures} failed", file=sys.stderr)
++        return 1
++    print(f"\n[RESULT] all {len(tests)} passed")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/delegate_tool.py b/tools/delegate_tool.py
+index f8f1be7246..4f7b19290e 100644
+--- a/tools/delegate_tool.py
++++ b/tools/delegate_tool.py
+@@ -1289,9 +1289,17 @@ def _build_child_agent(
+         effective_acp_args = []
+ 
+     if override_acp_command:
+-        # If explicitly forcing an ACP transport override, the provider MUST be copilot-acp
+-        # so run_agent.py initializes the CopilotACPClient.
+-        effective_provider = "copilot-acp"
++        # An ACP transport override is in effect. The original code forced
++        # provider="copilot-acp" unconditionally, but that breaks luban
++        # (Claude Code CLI) — it would route to CopilotACPClient (ACP
++        # JSON-RPC) instead of ClaudeStreamJsonClient (Claude stream-json).
++        # Preserve the override_provider when it is itself an external-process
++        # ACP provider; only force copilot-acp for the legacy case where
++        # override_provider was not an ACP provider but acp_command was set.
++        if override_provider in ("copilot-acp", "luban", "mogong"):
++            effective_provider = override_provider
++        else:
++            effective_provider = "copilot-acp"
+         effective_api_mode = "chat_completions"
+ 
+     # Resolve reasoning config: delegation override > parent inherit
+-- 
+2.34.1
+

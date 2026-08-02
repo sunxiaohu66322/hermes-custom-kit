@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.db-wal
+*.db-shm
+*.log
+node_modules/
+*.bak*
+*.backup.*
+.env
+secrets.env
+config/env.template
+config/.env.template

@@ -1,0 +1,6 @@
+name: api-gateway-guard
+version: 1.0.0
+description: "API Gateway Guard — hard-block any AI from modifying 101 gateway config/scripts/services unless owner explicitly authorizes"
+author: "Hermes"
+hooks:
+  - pre_tool_call

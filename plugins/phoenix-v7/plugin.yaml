@@ -1,0 +1,11 @@
+name: phoenix-v7
+version: 1.0.0
+description: "不死鸟V7精简版 — 自愈抗体库/长任务守护/幻觉核验，官方钩子接入，不改Hermes核心"
+author: simon
+kind: standalone
+provides_hooks:
+- pre_tool_call
+- subagent_stop
+- transform_llm_output
+- llm_request
+- tool_execution

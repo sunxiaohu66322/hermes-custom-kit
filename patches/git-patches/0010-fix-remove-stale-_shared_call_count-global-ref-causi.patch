@@ -1,0 +1,34 @@
+From 4c1b719bedcb7924432cedc035fb32fa572f2df2 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@local>
+Date: Sun, 2 Aug 2026 14:14:05 +0800
+Subject: [PATCH 10/10] fix: remove stale _shared_call_count global ref causing
+ UnboundLocalError in pool mode
+
+---
+ plugins/model-providers/claude-code/claude_client.py | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/plugins/model-providers/claude-code/claude_client.py b/plugins/model-providers/claude-code/claude_client.py
+index 72db8394a2..fa58421b7a 100644
+--- a/plugins/model-providers/claude-code/claude_client.py
++++ b/plugins/model-providers/claude-code/claude_client.py
+@@ -441,7 +441,7 @@ class ClaudeStreamJsonClient:
+ 
+     def _persistent_send_and_recv(self, proc, prompt_text, timeout_seconds, slot_index: int = 0):
+         """Send a prompt to a pool slot's claude process and read the result."""
+-        global _shared_call_count, _shared_last_active
++        global _shared_last_active
+         request_line = json.dumps({
+             "type": "user",
+             "message": {
+@@ -492,7 +492,6 @@ class ClaudeStreamJsonClient:
+         _shared_last_active = now  # aggregate for back-comat diagnostics
+         self._last_active = now
+         _shared_slot_call_count[slot_index] += 1
+-        _shared_call_count += 1
+         self._call_count = _shared_slot_call_count[slot_index]
+ 
+         if result_text is not None:
+-- 
+2.34.1
+

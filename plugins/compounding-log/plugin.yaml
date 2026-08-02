@@ -1,0 +1,9 @@
+name: compounding-log
+version: 1.0.0
+description: "全局复利与踩坑日志 — 犯错自动记录，成功经验复用，每次启动注入。对标Codex踩坑日志体系。"
+author: "Hermes Agent"
+hooks:
+  - pre_llm_call
+  - on_session_end
+commands:
+  - compounding
