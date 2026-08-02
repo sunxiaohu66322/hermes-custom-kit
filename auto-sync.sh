@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Ensure cron environment can find git credentials
+export HOME="${HOME:-/home/simon}"
+export PATH="/usr/bin:/bin:/usr/local/bin:$PATH"
+
 # Hermes Custom Kit - Auto-sync to GitHub
 # Runs every 5 min via cron, detects file changes and auto-commits+pushes
 
@@ -24,6 +28,8 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] Detected $HAS_CHANGES changed files, syncin
 # Sensitive file check
 SENSITIVE=0
 for f in $(git diff --name-only 2>/dev/null); do
+  # Skip self - the grep pattern itself contains these strings
+  [ "$f" = "auto-sync.sh" ] && continue
   if grep -q "a2911c24\|MDNiNTcwZGE\|ghp_" "$f" 2>/dev/null; then
     SENSITIVE=$((SENSITIVE + 1))
   fi
